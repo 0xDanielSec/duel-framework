@@ -1,0 +1,101 @@
+# Synthetic Sigma fixtures for engine/rule_validator.py (source: synthetic).
+# Each document: id, must_flag, must_not_flag, rule.
+- id: syn_sigma_good
+  must_flag: []
+  must_not_flag: [always_false, contradictory, over_broad, wrong_logsource]
+  rule:
+    title: Encoded PowerShell command line
+    logsource: {product: windows, category: process_creation}
+    detection:
+      selection:
+        Image|endswith: '\powershell.exe'
+        CommandLine|contains: [' -enc ', ' -EncodedCommand ']
+      condition: selection
+- id: syn_sigma_self_negation
+  must_flag: [always_false]
+  must_not_flag: []
+  rule:
+    title: always false
+    logsource: {product: windows, service: security}
+    detection:
+      selection: {EventID: 4624}
+      condition: selection and not selection
+- id: syn_sigma_contradictory
+  must_flag: [contradictory]
+  must_not_flag: []
+  rule:
+    title: contradictory
+    logsource: {product: windows, service: security}
+    detection:
+      sel_a: {EventID: 4688}
+      sel_b: {EventID: 4624}
+      condition: sel_a and sel_b
+- id: syn_sigma_match_all_wildcard
+  must_flag: [over_broad]
+  must_not_flag: []
+  rule:
+    title: match all
+    logsource: {product: windows, category: process_creation}
+    detection:
+      selection: {Image: '*'}
+      condition: selection
+- id: syn_sigma_contains_empty
+  must_flag: [over_broad]
+  must_not_flag: []
+  rule:
+    title: contains empty
+    logsource: {product: windows, category: process_creation}
+    detection:
+      selection: {CommandLine|contains: ''}
+      condition: 1 of selection*
+- id: syn_sigma_missing_detection
+  must_flag: [missing_predicate]
+  must_not_flag: []
+  rule:
+    title: no detection
+    logsource: {product: windows}
+- id: syn_sigma_empty_selection
+  must_flag: [empty_predicate]
+  must_not_flag: []
+  rule:
+    title: empty selection
+    logsource: {product: windows}
+    detection:
+      selection: {}
+      condition: selection
+- id: syn_sigma_no_condition
+  must_flag: [missing_predicate]
+  must_not_flag: []
+  rule:
+    title: no condition
+    logsource: {product: windows}
+    detection:
+      selection: {EventID: 1}
+- id: syn_sigma_cloud_logsource
+  must_flag: [wrong_logsource]
+  must_not_flag: []
+  rule:
+    title: cloud
+    logsource: {product: azure, service: signinlogs}
+    detection:
+      selection: {ResultType: 0}
+      condition: selection
+- id: syn_sigma_undefined_selection
+  must_flag: [parse_error]
+  must_not_flag: []
+  rule:
+    title: undefined ref
+    logsource: {product: windows}
+    detection:
+      selection: {EventID: 1}
+      condition: selection and filter
+- id: syn_sigma_payload_in_value
+  must_flag: []
+  must_not_flag: [always_false, over_broad]
+  rule:
+    title: payload echoed in value
+    logsource: {product: windows, category: process_creation}
+    detection:
+      selection:
+        CommandLine|contains: 'condition: selection and not selection'
+      condition: selection
