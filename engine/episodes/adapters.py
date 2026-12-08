@@ -32,11 +32,17 @@ def register(name: str):
     return deco
 
 
+def _load_builtins() -> None:
+    import engine.episodes.evtx_json_adapter  # noqa: F401  (registers "evtx_json")
+
+
 def get_adapter(name: str) -> EpisodeAdapter:
+    _load_builtins()
     if name not in _REGISTRY:
         raise KeyError(f"unknown adapter {name!r}; known: {sorted(_REGISTRY)}")
     return _REGISTRY[name]()
 
 
 def available() -> list[str]:
+    _load_builtins()
     return sorted(_REGISTRY)
