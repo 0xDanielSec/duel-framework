@@ -1,0 +1,38 @@
+{
+  "_doc": "Example episode manifest for the DUEL x ARTEX lab (pipeline smoke test, not a results config). Three single-step episodes from EVTX-ATTACK-SAMPLES at the ref pinned in scripts/public_evtx_sources.json; sha256 of each .evtx is in data/public_evtx.lock.json. Step paths are relative to data/public_evtx/evtx-attack-samples/; copy this file there before running (the adapter rejects paths that leave the manifest directory). The .jsonl files are not in git: create them with the command in configs/artex/README.md. No benign set: EVTX-ATTACK-SAMPLES has none, so FP rates are undefined and the gate verdict is gate_no_benign.",
+  "episodes": [
+    {
+      "episode_id": "eas-ca-lsass-dumpert-memdump",
+      "source": "EVTX-ATTACK-SAMPLES",
+      "metadata": {"license": "GPL-3.0", "upstream_ref": "4ceed2f4706daf601c212a8f91c113dd85349a2c"},
+      "steps": [
+        {"technique_id": "T1003.001",
+         "events": "Credential Access/sysmon_10_11_outlfank_dumpert_and_andrewspecial_memdump.jsonl",
+         "evtx": "Credential Access/sysmon_10_11_outlfank_dumpert_and_andrewspecial_memdump.evtx"}
+      ],
+      "benign": []
+    },
+    {
+      "episode_id": "eas-exec-regsvr32-sct",
+      "source": "EVTX-ATTACK-SAMPLES",
+      "metadata": {"license": "GPL-3.0", "upstream_ref": "4ceed2f4706daf601c212a8f91c113dd85349a2c"},
+      "steps": [
+        {"technique_id": "T1218.010",
+         "events": "Execution/exec_sysmon_lobin_regsvr32_sct.jsonl",
+         "evtx": "Execution/exec_sysmon_lobin_regsvr32_sct.evtx"}
+      ],
+      "benign": []
+    },
+    {
+      "episode_id": "eas-persist-accessibility-osk",
+      "source": "EVTX-ATTACK-SAMPLES",
+      "metadata": {"license": "GPL-3.0", "upstream_ref": "4ceed2f4706daf601c212a8f91c113dd85349a2c"},
+      "steps": [
+        {"technique_id": "T1546.008",
+         "events": "Persistence/persistence_accessibility_features_osk_sysmon1.jsonl",
+         "evtx": "Persistence/persistence_accessibility_features_osk_sysmon1.evtx"}
+      ],
+      "benign": []
+    }
+  ]
+}
