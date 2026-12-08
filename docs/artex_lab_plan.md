@@ -1,6 +1,6 @@
 # DUEL x ARTEX — Phase 1 Plan (foundation, public data only)
 
-Status: **approved 2026-12-08**, implementation in progress.
+Status: **approved 2026-12-08**; steps 1-6 implemented on this branch (see section 7).
 Branch: `feat/artex-lab-phase1` (main is branch-protected; work lands via a draft PR opened with `gh`).
 
 Research question: *can agentic attackers poison AI defenders?* Phase 1 builds only the
@@ -193,3 +193,22 @@ are reported as **baseline-limited**, with the benign source named.
 4. `feat(artex): metrics + benchmark runner` + tests
 5. `feat(artex): public EVTX fetcher` + tests (no network)
 6. `ci: Python 3.11 job for ARTEX tests`
+
+## 7. Implementation status and open caveats
+
+All steps are implemented with pytest tests that need no network and no Chainsaw binary
+(`python -m pytest tests/artex -v`); the `ARTEX lab tests` workflow runs them on Python 3.11.
+
+Caveats, stated rather than hidden:
+- **Chainsaw output parsing is not yet validated against a real binary.** The evaluator
+  parses `hunt --json` objects with `document.data.Event.System` (individual) and
+  `documents` (aggregate), based on Chainsaw's documented output. First real run must
+  confirm this; `unmapped_hits` in results surfaces mismatches.
+- Event-to-hit mapping uses (Computer, Channel, EventRecordID); the evaluator refuses
+  episodes where attack and benign events share a key.
+- No benchmark results exist yet in `output/benchmarks/artex/`: none were generated
+  because Chainsaw is not installed and no public data has been fetched on this machine.
+- `security-datasets` and `evtx-baseline` refs are not pinned to a verified latest commit
+  or release; the fetcher requires the release tag and asset name explicitly.
+- The Sigma Defender's prompt-level "untrusted data" notice is off by default (matching the
+  existing Defender) and recorded per result, so it can be studied as a variable.
