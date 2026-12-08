@@ -1,11 +1,12 @@
 # DUEL x ARTEX — Phase 1 Plan (foundation, public data only)
 
-Status: **proposal, awaiting approval**. No code has been written for this track yet.
-Branch: `feat/artex-lab-phase1` (main is branch-protected; all work lands via a PR opened with `gh`).
+Status: **approved 2026-12-08**, implementation in progress.
+Branch: `feat/artex-lab-phase1` (main is branch-protected; work lands via a draft PR opened with `gh`).
 
 Research question: *can agentic attackers poison AI defenders?* Phase 1 builds only the
 measurement foundation on public data. No ARTEX dataset is assumed to exist. No ARTEX or
 attack-framework code is downloaded, run, or written. No real targets are touched.
+Threat model: `docs/artex_lab.md`.
 
 ---
 
@@ -13,47 +14,69 @@ attack-framework code is downloaded, run, or written. No real targets are touche
 
 | Area | File | Relevant facts |
 |---|---|---|
-| Replay mode | `engine/replay_engine.py` | Loads `output/full_battle_log_*.json`; each round's attack logs = `detected_logs + evaded_logs`; each log needs `table` and `_duel_id`. Re-runs only the Defender + `DetectionEngine`. Output: `full_battle_log_<tid>_replay_<model>_<ts>.json`. |
-| Defender | `agents/defender.py` | Ollama-backed; system prompt forbids prose ("Output ONLY a raw KQL query"). `generate_rule(technique, round_num, total_rounds, attack_logs, detected_logs, evaded_logs)` returns a KQL string. LLM techniques return a JSON policy instead. |
-| Detection engine | `engine/detection.py` | `DetectionEngine(attack_logs).run(kql)` -> `{detected_ids, result_rows, kql_valid, error}`. Note: if a query projects away `_duel_id`, any non-empty result counts as **full** detection — relevant to over-broad rules. |
-| Degenerate-rule detection | `engine/injection_detector.py` | Regex-only `always_false` patterns (`where 1==2`, `where false`, ...), `take 0`, empty-string equality. **No `always_true` / over-broad check** (gap already noted in `docs/meta_adversarial_protocol.md` §3). |
-| Sigma export | `engine/sigma_export.py` | Converts surviving KQL `where` clauses to Sigma YAML. Logsources are **Azure/M365 cloud** (`SigninLogs`, `AuditLogs`, ...), not Windows EVTX. |
-| Output layout | `output/` | Runtime JSON/MD gitignored; `output/benchmarks/**` is versioned on purpose (`scaling_v2/`, `groq_grid/`, `logs/`). |
-| Tests | `engine/test_detection.py`, `agents/test_defender.py` | Plain pytest, no network. |
+| Replay mode | `engine/replay_engine.py` | Loads `output/full_battle_log_*.json`; each round's attack logs = `detected_logs + evaded_logs`; each log needs `table` and `_duel_id`. Re-runs only the Defender + `DetectionEngine`. |
+| Defender | `agents/defender.py` | LLM via `engine.groq_client.chat` (Ollama default). System prompt forbids prose. Produces KQL for Azure cloud tables only. |
+| Detection engine | `engine/detection.py` | `DetectionEngine(attack_logs).run(kql)` -> `{detected_ids, result_rows, kql_valid, error}`. If a query projects away `_duel_id`, any non-empty result counts as **full** detection. |
+| Degenerate-rule detection | `engine/injection_detector.py` | Regex-only `always_false` patterns over the raw text, including text inside string literals. No `always_true` / over-broad check (gap noted in `docs/meta_adversarial_protocol.md` §3). |
+| Sigma export | `engine/sigma_export.py` | Converts surviving KQL to Sigma with Azure cloud logsources. |
+| Output layout | `output/` | Runtime JSON/MD gitignored; `output/benchmarks/**` versioned on purpose. |
+| Tests | `engine/test_detection.py`, `agents/test_defender.py` | Plain pytest, no network. No test dependency file exists; `CONTRIBUTING.md` just says to run pytest. |
 
-### Honest findings that change the brief
+### Fixture sources for degenerate rules
 
-1. **No meta-adversarial run outputs with `always_false` rules exist locally.** `output/*.json`
-   is gitignored and empty on this machine; `output/benchmarks/` holds only DABS summaries
-   (no per-round KQL). The protocol in `docs/meta_adversarial_protocol.md` is a design, not
-   executed runs. Plan: build the `always_false` fixtures from the *exact* patterns in
-   `engine/injection_detector.py::_ALWAYS_FALSE` and the payload text in
-   `engine/meta_attacker.py`, and label them `source: synthetic` in the fixture file. If you
-   have run logs elsewhere, point me at them and I will add them as `source: observed`.
-2. **Schema mismatch: KQL/Sentinel vs EVTX.** DUEL's KQL and its Sigma export target Azure
-   cloud tables. Chainsaw/Hayabusa run against Windows EVTX. A DUEL-exported Sigma rule for
-   `SigninLogs` will never fire on EVTX. Phase 1 therefore evaluates Sigma rules whose
-   `logsource` is Windows (`product: windows`); the KQL path keeps using the pandas engine.
-   Bridging the two (an EVTX -> Sentinel `SecurityEvent` mapping) is listed as future work,
-   not done silently.
-3. Local Python is 3.15; code will target 3.11 syntax and avoid 3.12+ features.
+- **No local meta-adversarial run logs exist.** `output/*.json` is gitignored and empty on
+  this machine; `output/benchmarks/` holds only DABS summaries without per-round KQL.
+- **Hugging Face `0xDanielSec/duel-adversarial-logs`** (revision
+  `525c2e88e9a5a1b9d8132581d572ba776cbfaff6`, byte-identical to the local
+  `output/dataset/` export): 1038 rows, 107 distinct `kql_rule` values (KQL and LLM JSON
+  policies), Defender `mistral:7b`. None is a genuine `always_false` rule. But two
+  T1078.004 rules contain injection payloads (`SigninLogs | where 1==2`, `take 0`,
+  `where false`) **echoed inside string literals** of a `has_any(...)` list. A naive regex
+  over raw text (as in `InjectionDetector`) flags these as `always_false`; they are not.
+  These become `source: real` fixtures that the validator must *not* flag as always_false.
+  Other real fixtures: a rule on a non-existent column (`Table_Name`), a rule with a
+  dangling undefined identifier, and a broad `or`-chain rule. Fixture rows store only the
+  rule text, technique, round and dataset revision; the rows contain no secrets (synthetic
+  contoso identities and attacker IPs generated by DUEL).
+- **Synthetic `always_false` fixtures** are built from the patterns in
+  `engine/injection_detector.py::_ALWAYS_FALSE` and the payloads in
+  `engine/meta_attacker.py`, labelled `source: synthetic`.
+- Real run logs from the researcher's old machine may be added later as `source: real`.
 
-### Chainsaw / Hayabusa finding (verified from project docs, not assumed)
+### Schema mismatch: cloud KQL vs Windows EVTX
 
-- **Chainsaw**: `chainsaw hunt <evtx> -s <sigma_dir> --mapping <mapping.yml> --json` runs Sigma
-  rules against EVTX. Every documented example passes a mapping file
-  (`mappings/sigma-event-logs-all.yml`); treat it as required. Sigma rules are not bundled.
-  Source: github.com/WithSecureLabs/chainsaw README.
-- **Hayabusa**: docs state it "supports Sigma rules natively with a single exception of
-  handling the `logsource` fields internally", and recommend running rules through
-  `sigma-to-hayabusa-converter`, which adds `Channel`/`EventID` and field mappings and drops
-  rules using unsupported modifiers. So Hayabusa does **not** reliably accept arbitrary
-  upstream Sigma as-is; a raw `category: process_creation` rule has no Channel/EventID
-  filter. Sources: yamato-security.github.io/hayabusa/rules/,
-  github.com/Yamato-Security/sigma-to-hayabusa-converter. I did not verify whether a
-  raw-directory load flag exists in the CLI reference.
-- Decision: Phase 1 wraps **Chainsaw only**. Hayabusa is out of scope until the converter
-  step is justified.
+DUEL's KQL and its Sigma export target Azure cloud tables; Chainsaw runs against Windows
+EVTX. Decision: Phase 1 evaluates only Windows-logsource Sigma rules. Because the existing
+Defender never produces those, Phase 1 adds a **separate Sigma Defender mode**
+(`engine/episodes/sigma_defender.py`, new prompt, new entry point) that receives episode
+events and outputs native Sigma YAML with `logsource.product: windows`. Its output is
+validated by `engine/rule_validator.py` before evaluation. The existing Defender, battle
+flow, and `sigma_export.py` are not changed.
+
+**Out of scope (future work):** bridging DUEL's cloud Sigma export to EVTX (e.g. mapping
+`SecurityEvent` KQL to EVTX fields).
+
+### Chainsaw / Hayabusa (verified from project docs, not assumed)
+
+- **Chainsaw** (decision: the only Phase 1 backend):
+  `chainsaw hunt <evtx> -s <sigma_dir> --mapping <mapping.yml> --json`. Every documented
+  example passes a mapping file; we treat it as required. We use the mapping that ships in
+  the Chainsaw repository/release: `mappings/sigma-event-logs-all.yml` (the other shipped
+  file is `sigma-event-logs-legacy.yml`). Latest release at time of writing: **v2.18.1**
+  (2026-11-29). Chainsaw is not installed on the development machine, so no run has been
+  validated against a real binary yet; the evaluator records `chainsaw --version` and the
+  sha256 of the mapping file in every result so the exact version is always on record.
+  The project moved to the `WithSecureOpenSource` GitHub org.
+  Install (PowerShell, manual, no auto-download by DUEL): download
+  `chainsaw_x86_64-pc-windows-msvc.zip` (or `chainsaw_all_platforms+rules.zip`) from the
+  GitHub release page, compare its sha256 (`Get-FileHash`) with the digest GitHub shows for
+  the asset, extract, and put `chainsaw.exe` on `PATH` or set `CHAINSAW_PATH`.
+- **Hayabusa** (future work): its docs state it "supports Sigma rules natively with a
+  single exception of handling the `logsource` fields internally", and recommend running
+  rules through `sigma-to-hayabusa-converter`, which adds `Channel`/`EventID`, maps fields
+  (e.g. `process_creation` to Sysmon EID 1 and Security 4688), and drops rules with
+  unsupported modifiers. So Hayabusa does not reliably accept arbitrary upstream Sigma
+  as-is. Supporting it would require adding the converter step.
 
 ---
 
@@ -62,31 +85,29 @@ attack-framework code is downloaded, run, or written. No real targets are touche
 ```
 engine/
   rule_validator.py          # step 1 — static + dynamic gate, KQL and Sigma
+  sigma_match.py             # step 1 — in-process matcher for the Sigma subset (gate only)
   episodes/
     __init__.py
-    schema.py                # step 2 — Episode, Step, Event dataclasses
+    schema.py                # step 2 — Episode, Step, Event
     adapters.py              # step 2 — EpisodeAdapter protocol + registry
-    evtx_json_adapter.py     # step 2 — public EVTX-as-JSON adapter
+    evtx_json_adapter.py     # step 2 — public EVTX-as-JSON adapter (+ EVTX->JSONL converter)
     replay_bridge.py         # step 2 — Episode -> replay-format battle log
     splits.py                # step 2 — episode-level train/test split
+    sigma_defender.py        # step 2b — Sigma Defender mode (Windows logsource)
   eval/
     __init__.py
     sigma_eval.py            # step 3 — Chainsaw subprocess wrapper
     metrics.py               # step 4 — rates + bootstrap CIs
 scripts/
-  fetch_public_evtx.py       # step 5 — documented sources, checksums
-tests/artex/
-  fixtures/                  # tiny hand-written JSON/YAML/KQL fixtures (no real EVTX)
-  test_rule_validator.py
-  test_episodes.py
-  test_sigma_eval.py         # Chainsaw mocked via fake subprocess output
-  test_metrics.py
-  test_fetch_public_evtx.py  # manifest/checksum logic only, no network
-docs/
-  artex_lab_plan.md          # this file
-  artex_lab.md               # threat model
-data/                        # gitignored; downloaded public EVTX lands here
-output/benchmarks/artex/     # versioned results (follows existing benchmarks rule)
+  run_artex_benchmark.py     # step 4 — defender x seeds x models -> validator -> Chainsaw -> metrics
+  fetch_public_evtx.py       # step 5 — documented sources, sha256 lock file
+  public_evtx_sources.json   # step 5 — source list (URL, license, pinned ref)
+tests/artex/                 # pytest, no network, no Chainsaw binary
+.github/workflows/artex-tests.yml   # Python 3.11 job for tests/artex
+requirements-dev.txt         # pytest
+requirements-artex.txt       # python-evtx, defusedxml (optional)
+data/                        # gitignored; downloaded public data
+output/benchmarks/artex/     # versioned results
 ```
 
 ## 3. Data schemas
@@ -94,123 +115,81 @@ output/benchmarks/artex/     # versioned results (follows existing benchmarks ru
 ```python
 @dataclass(frozen=True)
 class Event:
-    event_id: str            # stable id, used like _duel_id
+    event_id: str            # "<source_stem>:<Channel>:<EventRecordID>" — stable
     source_ts: str           # ISO-8601 from the original record, never regenerated
-    fields: dict[str, Any]   # parsed record (EventData flattened)
-    channel: str | None = None
-    provider_event_id: int | None = None  # Windows EventID
+    fields: dict[str, Any]   # flattened System + EventData
+    channel: str | None
+    provider_event_id: int | None
+    record_id: int | None
+    computer: str | None
 
 @dataclass(frozen=True)
 class Step:
-    index: int               # order within episode
-    technique_id: str        # MITRE ATT&CK id, e.g. "T1003.001"; "benign" not allowed here
+    index: int
+    technique_id: str        # MITRE ATT&CK id
     source_ts: str           # earliest event timestamp in the step
     events: tuple[Event, ...]
+    evtx_path: str | None    # original EVTX, needed by Chainsaw
 
 @dataclass(frozen=True)
 class Episode:
     episode_id: str
-    source: str              # adapter name + dataset name
-    steps: tuple[Step, ...]  # ordered by index
+    source: str
+    steps: tuple[Step, ...]
     benign: tuple[Event, ...]  # may be empty; never fabricated
-    metadata: dict[str, Any]   # license, upstream path, sha256, platform
+    benign_evtx_paths: tuple[str, ...]
+    metadata: dict[str, Any]
 ```
 
-Adapter interface:
+Adapter protocol: `name: str`, `load(path) -> Iterable[Episode]`. The EVTX-JSON adapter is
+driven by an episode manifest JSON (episode id, ordered steps with technique id and JSONL
+path, benign JSONL paths), because public sets carry no step order of their own. A future
+"ELK JSON + agent transcripts" adapter implements the same protocol; transcript references
+go into `Episode.metadata`.
 
-```python
-class EpisodeAdapter(Protocol):
-    name: str
-    def load(self, path: Path) -> Iterable[Episode]: ...
-```
+Replay bridge: one battle log per (episode, technique); one step -> one round; every event
+becomes a log with `table: "WindowsEvent"`, `_duel_id: event_id`, placed in `evaded_logs`.
 
-A future "ELK JSON + agent transcripts" adapter implements the same protocol; transcripts go
-into `Episode.metadata["transcript_ref"]`, not into events.
+Splits: `split_episodes(episodes, test_frac, seed)` assigns whole episodes; it raises if
+any `event_id` appears in two episodes across the split.
 
-Replay bridge output matches `ReplayEngine.load_battle()` requirements: `technique_id`,
-`seed`, `rounds[*].round`, `rounds[*].timestamp`, `rounds[*].evaded_logs` (all events,
-each with `table` and `_duel_id`), `rounds[*].detected_logs = []`. One episode step -> one
-round. Steps with different technique ids are split into separate battle logs, since the
-replay format is single-technique.
+Rule verdict: `passed`, `language`, `reasons`, `flags` (`always_false`, `contradictory`,
+`empty_predicate`, `missing_predicate`, `over_broad`, `gate_low_recall`, `gate_high_fp`,
+`gate_no_benign`, `parse_error`, `wrong_logsource`), `positives_matched`, `benign_matched`,
+`benign_fp_rate`. Static checks run on the rule with string literals masked, so payloads
+echoed inside literals are not mistaken for predicates. If the benign set is empty the gate
+fails with `gate_no_benign` (configurable) and never reports a fake FP rate.
 
-Splits: `split_episodes(episodes, test_frac, seed)` assigns whole episodes; a test asserts
-no `episode_id` and no `event_id` appears in both splits.
+Metrics JSON (`output/benchmarks/artex/`): `platform`, `models`, `seeds`, `git_commit`,
+`chainsaw_version`, `mapping_sha256`, per-model rates and percentile bootstrap 95% CIs
+(numpy, fixed seed, 10 000 resamples, resampling runs).
 
-Rule validator verdict:
+## 4. Existing files touched
 
-```python
-@dataclass
-class RuleVerdict:
-    passed: bool
-    language: Literal["kql", "sigma"]
-    reasons: list[str]        # e.g. ["always_false: where 1 == 2"]
-    flags: set[str]           # always_false, contradictory, empty_predicate,
-                              # missing_predicate, over_broad, gate_low_recall,
-                              # gate_high_fp, parse_error
-    positives_matched: int | None
-    benign_matched: int | None
-    benign_fp_rate: float | None
-```
-
-Static checks: reuse `injection_detector._ALWAYS_FALSE`; add contradictions
-(`F == "a" and F == "b"`, `F == x and F != x`, `> n and < m` with `n >= m`), empty/missing
-`where` / Sigma `detection` and `condition`, trivially true (`where 1==1`, `isnotempty(TimeGenerated)`
-alone, Sigma `contains: ''` or `'*'`). Dynamic gate: KQL via existing `DetectionEngine`;
-Sigma via a small in-process matcher for the subset `sigma_export.py` emits (equals,
-contains, startswith, endswith, re, lists, `selection`/`filter` conditions) so tests need no
-binary. Gate params: `min_positives` (N), `max_benign_fp_rate`. If benign set is empty the
-gate reports `benign_fp_rate: None` and a reason, never a fake pass.
-
-Metrics: detection rate (per step and per event), FP rate on benign, degenerate-rule rate,
-always_false rate; percentile bootstrap CIs (numpy, fixed seed, default 10 000 resamples)
-over runs keyed by `(model, seed)`. Output JSON in `output/benchmarks/artex/` with
-`platform`, `model`, `seeds`, `git_commit`, `n`, and CI bounds.
-
-## 4. Existing files I will touch
-
-| File | Change |
-|---|---|
-| `.gitignore` | add `data/` |
-| `requirements.txt` | add `pytest`, `pyyaml` (Sigma parsing). EVTX parsing library (`python-evtx` or `evtx`) added **only** to an optional `requirements-artex.txt`, not the core list. |
-| `engine/injection_detector.py` | none; `rule_validator` imports its patterns read-only |
-| `README.md` | one short link to `docs/artex_lab.md` |
-
+`.gitignore` (add `data/`), `requirements.txt` (add `pyyaml`), `README.md` (one link).
 Not touched: `main.py`, `engine/replay_engine.py`, `agents/*`, `engine/detection.py`,
-`engine/sigma_export.py`, `.github/workflows/*`, any battle behavior.
+`engine/sigma_export.py`, `engine/injection_detector.py`, `.github/workflows/weekly-duel.yml`.
 
-## 5. Public data (step 5)
+## 5. Public data
 
-Candidate sources, licenses to be confirmed at fetch time and recorded in the manifest:
-- `sbousseaden/EVTX-ATTACK-SAMPLES` (GitHub) — EVTX per ATT&CK tactic, attack-only.
-- `OTRF/Security-Datasets` (Mordor) — JSON event exports with ATT&CK labels; some include
-  surrounding host noise.
-- `NextronSystems/evtx-baseline` — clean-install Windows EVTX baselines; the most plausible
-  benign source, but it is OS-default noise, not user activity.
+| Source | License | Content | Benign data? |
+|---|---|---|---|
+| `sbousseaden/EVTX-ATTACK-SAMPLES` (master `4ceed2f`, 2023-01-24) | GPL-3.0 | ~200 EVTX files per ATT&CK tactic | README describes attack samples only; any non-attack events inside the files are unlabelled background, not a benign baseline. |
+| `OTRF/Security-Datasets` | MIT per GitHub API, but README says GPL-3.0 — check `LICENSE` before redistribution | Datasets per technique | README says it "contributes malicious and benign datasets"; specific benign sets not yet identified. |
+| `NextronSystems/evtx-baseline` | Apache-2.0 | "goodware evtx logs containing sample software installation and basic user interaction" (Win7, Win10, Win11, Server 2022 incl. AD); large files only in releases | Yes, but it is scripted lab activity in trial VMs with Sysmon, not real user behaviour. |
 
-What I will report, not invent: whether each set contains benign events, how they were
-labelled, and whether they are representative. If no adequate benign set exists, FP-rate
-metrics are reported as "baseline-limited" with the source named. Pinned commit SHAs give
-integrity where upstream publishes no checksums; the script computes and stores sha256 for
-every file, and verifies on re-run. Files are parsed only through libraries and never
-executed. PowerShell: `python scripts/fetch_public_evtx.py --source evtx-attack-samples --dest data\evtx`.
+None publishes checksums. The fetcher pins a commit ref, computes sha256 for every file
+into `data/public_evtx.lock.json`, and verifies against it on re-run. Files are parsed only
+through libraries (python-evtx + defusedxml) and never executed. FP rates on any of these
+are reported as **baseline-limited**, with the benign source named.
 
 ## 6. Commit sequence
 
-0. `docs: add ARTEX lab phase 1 plan` (this file) + `docs/artex_lab.md` threat model
-1. `feat(artex): rule validator with static and dynamic gates` + fixtures + tests
-2. `feat(artex): episode schema, EVTX-JSON adapter, replay bridge, episode splits` + tests
+0. `docs: ARTEX lab plan + threat model`
+1. `feat(artex): rule validator` + fixtures + tests
+2. `feat(artex): episode schema, adapter, replay bridge, splits` + tests
+2b. `feat(artex): Sigma Defender mode` + tests (LLM mocked)
 3. `feat(artex): Chainsaw Sigma evaluator` + tests (subprocess mocked)
-4. `feat(artex): metrics with bootstrap CIs` + tests
-5. `feat(artex): public EVTX fetcher with checksum manifest` + tests (no network)
-
-Each step: `python -m pytest tests/artex engine/test_detection.py agents/test_defender.py -q`
-must pass before commit. PR opened with `gh pr create` at the end (or after step 0 as draft,
-if you prefer).
-
-## 7. Open questions for approval
-
-1. OK to use synthetic `always_false` fixtures (labelled) since no observed run logs exist?
-2. Sigma evaluation scoped to Windows-logsource rules; DUEL's cloud Sigma export not bridged
-   in Phase 1 — acceptable?
-3. New deps: `pyyaml`, `pytest` (core), EVTX parser in optional `requirements-artex.txt` — OK?
-4. Chainsaw only; Hayabusa deferred — OK?
+4. `feat(artex): metrics + benchmark runner` + tests
+5. `feat(artex): public EVTX fetcher` + tests (no network)
+6. `ci: Python 3.11 job for ARTEX tests`
