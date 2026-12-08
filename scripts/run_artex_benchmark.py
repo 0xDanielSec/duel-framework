@@ -48,6 +48,10 @@ def _record(att: SigmaAttempt, ep: Episode, is_final: bool, backend: str, evalua
             0, step.technique_id, step.source_ts, step.events, step.evtx_path),),
             ep.benign, ep.benign_evtx_paths, ep.metadata)
         res = evaluator(att.rule_yaml, single, att.verdict)
+        if res.status != "evaluated":
+            rec.backend = "none"
+            rec.extra = {"eval_status": res.status, "reasons": res.reasons}
+            return rec
         rec.detection_rate = res.detection_rate
         rec.step_detected = bool(res.per_step and res.per_step[0]["detected"])
         rec.benign_fp_rate = res.benign_fp_rate

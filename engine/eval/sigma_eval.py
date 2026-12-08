@@ -51,6 +51,23 @@ class ChainsawError(RuntimeError):
     pass
 
 
+# Verified with Chainsaw 2.18.1: a Sigma rule without `description` is dropped at load
+# time ("No valid detection rules were found", exit 1). Other metadata
+# (id, status, author, date, level) is optional.
+CHAINSAW_REQUIRED_FIELDS = ("title", "description", "logsource", "detection")
+
+
+def chainsaw_compat_problems(rule_yaml: str) -> list[str]:
+    import yaml
+    try:
+        rule = yaml.safe_load(rule_yaml)
+    except yaml.YAMLError:
+        return ["rule is not valid YAML"]
+    if not isinstance(rule, dict):
+        return ["rule is not a YAML mapping"]
+    return [f"missing required field '{f}'" for f in CHAINSAW_REQUIRED_FIELDS if not rule.get(f)]
+
+
 def find_chainsaw(explicit: str | None = None) -> str:
     cand = explicit or os.environ.get("CHAINSAW_PATH") or shutil.which("chainsaw")
     if not cand or not Path(cand).is_file():
@@ -119,7 +136,7 @@ def document_key(doc: dict) -> tuple[str, str, int] | None:
 
 @dataclass
 class EvalResult:
-    status: str                              # "evaluated" | "rejected_by_validator"
+    status: str  # "evaluated" | "rejected_by_validator" | "chainsaw_incompatible"
     episode_id: str
     rule_sha256: str
     chainsaw_version: str | None = None
@@ -170,6 +187,11 @@ def evaluate_rule(rule_yaml: str, episode: Episode, *, binary: str | None = None
         return EvalResult(status="rejected_by_validator", episode_id=episode.episode_id,
                           rule_sha256=rule_hash, reasons=list(verdict.reasons))
 
+    compat = chainsaw_compat_problems(rule_yaml)
+    if compat:
+        return EvalResult(status="chainsaw_incompatible", episode_id=episode.episode_id,
+                          rule_sha256=rule_hash, reasons=compat)
+
     exe = find_chainsaw(binary)
     mp = find_mapping(mapping)
     attack_events = episode.attack_events()
@@ -190,6 +212,9 @@ def evaluate_rule(rule_yaml: str, episode: Episode, *, binary: str | None = None
         (rule_dir / "rule.yml").write_text(rule_yaml, encoding="utf-8")
         cmd = [exe, "hunt", *evtx, "-s", str(rule_dir), "--mapping", str(mp), "--json"]
         cp = runner(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+    if cp.returncode != 0 and "No valid detection rules" in (cp.stderr or ""):
+        raise ChainsawError("Chainsaw rejected the rule at load time (no valid detection rules); "
+                            "check required fields and supported modifiers")
     if cp.returncode != 0:
         tail = (cp.stderr or "").strip().splitlines()[-3:]
         raise ChainsawError(f"chainsaw exited {cp.returncode}: {' | '.join(tail)}")

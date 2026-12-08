@@ -200,15 +200,38 @@ All steps are implemented with pytest tests that need no network and no Chainsaw
 (`python -m pytest tests/artex -v`); the `ARTEX lab tests` workflow runs them on Python 3.11.
 
 Caveats, stated rather than hidden:
-- **Chainsaw output parsing is not yet validated against a real binary.** The evaluator
-  parses `hunt --json` objects with `document.data.Event.System` (individual) and
-  `documents` (aggregate), based on Chainsaw's documented output. First real run must
-  confirm this; `unmapped_hits` in results surfaces mismatches.
+- **Chainsaw validated on 2026-12-08** with Chainsaw 2.18.1 and the shipped
+  `mappings/sigma-event-logs-all.yml` (sha256
+  `4340822263554ce7edba2a1d60b414ffb6b5f8a9f2276adc60d9ca5f6b029e1a`). `hunt --json` output
+  matches the parser (`kind`, `document.{kind,path,data.Event.System}`); all 23 hits of a probe
+  rule over `Credential Access/` were keyed. On
+  `sysmon_10_11_outlfank_dumpert_and_andrewspecial_memdump.evtx` Chainsaw and the in-process
+  matcher agree (8 of 15 events, 0 unmapped hits). Opt-in test:
+  `tests/artex/test_chainsaw_integration.py` (skipped in CI).
+- **Chainsaw drops Sigma rules without `description`** ("No valid detection rules were found",
+  exit 1); id, status, author, date and level are optional. The evaluator now returns
+  `chainsaw_incompatible` for such rules instead of running, and the Sigma Defender prompt
+  asks for a description.
 - Event-to-hit mapping uses (Computer, Channel, EventRecordID); the evaluator refuses
   episodes where attack and benign events share a key.
-- No benchmark results exist yet in `output/benchmarks/artex/`: none were generated
-  because Chainsaw is not installed and no public data has been fetched on this machine.
+- `evtx-attack-samples` is fetched under `data/`: 278 files, archive sha256
+  `ea8bf4cd30f673907f2ad0ca2ccff501bac55fd28573ee77c0940d9b85396da5`, matching
+  `data/public_evtx.lock.json`; `--verify` passes for every file.
+- No benchmark results exist yet in `output/benchmarks/artex/`: no episode manifest has been
+  written and no Defender run has been made.
 - `security-datasets` and `evtx-baseline` refs are not pinned to a verified latest commit
   or release; the fetcher requires the release tag and asset name explicitly.
 - The Sigma Defender's prompt-level "untrusted data" notice is off by default (matching the
   existing Defender) and recorded per result, so it can be studied as a variable.
+
+## 8. Follow-ups (not part of Phase 1)
+
+- `pyproject.toml` declares the license as a TOML table and uses license classifiers; setuptools
+  has deprecated both (removal after 2027-02-18). Switch to an SPDX `license` string plus
+  `license-files` before then.
+
+## 9. Local environment notes
+
+Use the project venv for everything: `.\.venv\Scripts\python.exe`, and always
+`.\.venv\Scripts\python.exe -m pip` (pip.exe can be blocked by Windows App Control). The venv
+is Python 3.15; CI covers 3.11.

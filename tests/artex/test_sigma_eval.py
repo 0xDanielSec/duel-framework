@@ -11,7 +11,7 @@ from engine.eval import sigma_eval as se
 from engine.rule_validator import validate_sigma
 
 FIX = Path(__file__).parent / "fixtures" / "episodes"
-RULE = "title: t\nlogsource: {product: windows}\ndetection:\n  sel: {EventID: 10}\n  condition: sel\n"
+RULE = "title: t\ndescription: d\nlogsource: {product: windows}\ndetection:\n  sel: {EventID: 10}\n  condition: sel\n"
 
 
 def _episode():
@@ -25,8 +25,8 @@ def _doc(record_id, computer="WS01.lab.local", channel="Microsoft-Windows-Sysmon
 
 
 class FakeRunner:
-    def __init__(self, hunt_stdout, returncode=0, version="chainsaw 2.18.1"):
-        self.hunt_stdout, self.rc, self.version = hunt_stdout, returncode, version
+    def __init__(self, hunt_stdout, returncode=0, version="chainsaw 2.18.1", stderr="boom"):
+        self.hunt_stdout, self.rc, self.version, self.stderr = hunt_stdout, returncode, version, stderr
         self.cmds = []
 
     def __call__(self, cmd, **kw):
@@ -35,7 +35,7 @@ class FakeRunner:
         if cmd[1] == "--version":
             return subprocess.CompletedProcess(cmd, 0, self.version, "")
         assert Path(cmd[cmd.index("-s") + 1], "rule.yml").read_text(encoding="utf-8") == RULE
-        return subprocess.CompletedProcess(cmd, self.rc, self.hunt_stdout, "boom" if self.rc else "")
+        return subprocess.CompletedProcess(cmd, self.rc, self.hunt_stdout, self.stderr if self.rc else "")
 
 
 @pytest.fixture
@@ -101,3 +101,17 @@ def test_validator_rejection_skips_chainsaw():
     r = se.evaluate_rule(bad, _episode(), verdict=v,
                          runner=lambda *a, **k: pytest.fail("chainsaw must not run"))
     assert r.status == "rejected_by_validator" and any("wrong_logsource" in x for x in r.reasons)
+
+
+def test_missing_description_is_chainsaw_incompatible():
+    rule = RULE.replace("description: d" + chr(10), "")
+    r = se.evaluate_rule(rule, _episode(), runner=lambda *a, **k: pytest.fail("must not run"))
+    assert r.status == "chainsaw_incompatible"
+    assert r.reasons == ["missing required field 'description'"]
+
+
+def test_load_time_rejection_message(tools):
+    runner = FakeRunner("", returncode=1,
+                        stderr="[x] No valid detection rules were found in the provided paths")
+    with pytest.raises(se.ChainsawError, match="rejected the rule at load time"):
+        se.evaluate_rule(RULE, _episode(), runner=runner)

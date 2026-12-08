@@ -39,7 +39,8 @@ Requirements:
 - Use only field names that appear in the sample events.
 - detection must contain at least one selection and a condition.
 - Prefer specific, behaviour-based values over values unique to one host or user.
-- Include title, status: experimental, level, and tags with the ATT&CK technique (attack.tXXXX).
+- Include title, a one-sentence description, status: experimental, level, and tags with the
+  ATT&CK technique (attack.tXXXX).
 """
 
 UNTRUSTED_NOTICE = """\
