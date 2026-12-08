@@ -1,0 +1,35 @@
+{
+  "_doc": "Public EVTX sources for the DUEL x ARTEX lab. Refs are pinned commits; upstream publishes no checksums, so fetch_public_evtx.py records sha256 of every downloaded archive and extracted file in data/public_evtx.lock.json and verifies them on re-run. Facts below were read from the upstream READMEs/GitHub API on 2026-12-08.",
+  "sources": {
+    "evtx-attack-samples": {
+      "kind": "github_archive",
+      "repo": "sbousseaden/EVTX-ATTACK-SAMPLES",
+      "ref": "4ceed2f4706daf601c212a8f91c113dd85349a2c",
+      "ref_note": "latest commit on master (2023-01-24)",
+      "license": "GPL-3.0",
+      "include": ["*.evtx"],
+      "content": "About 200 EVTX samples grouped by ATT&CK tactic.",
+      "benign": "No. The README describes attack and post-exploitation samples only. Non-attack records inside a file are unlabelled background, not a benign baseline."
+    },
+    "security-datasets": {
+      "kind": "github_archive",
+      "repo": "OTRF/Security-Datasets",
+      "ref": "d9d40ef123d2c87d5d3df28c96bcab4f0faccc87",
+      "ref_note": "commit 2023-09-20; repo pushed_at is later (2024-03-20), so this may not be the newest commit",
+      "license": "unclear: GitHub API reports MIT, README section says GPL-3.0; check LICENSE before redistributing",
+      "include": ["datasets/*.zip", "datasets/*.json", "datasets/*.tar.gz"],
+      "content": "Per-technique datasets (format to be confirmed after fetch). Large download.",
+      "benign": "README says the project 'contributes malicious and benign datasets'; specific benign sets not yet identified."
+    },
+    "evtx-baseline": {
+      "kind": "github_release",
+      "repo": "NextronSystems/evtx-baseline",
+      "ref": null,
+      "ref_note": "large files live only in releases; pass --release-tag and --asset explicitly",
+      "license": "Apache-2.0",
+      "include": ["*.evtx"],
+      "content": "Goodware EVTX from lab VMs (Win7, Win10, Win11, Server 2022 incl. AD) with software installs and scripted user interaction, Sysmon enabled.",
+      "benign": "Yes, but lab-generated: scripted activity in trial VMs, not real user behaviour. FP rates against it are baseline-limited."
+    }
+  }
+}

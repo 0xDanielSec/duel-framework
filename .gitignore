@@ -48,3 +48,6 @@ output/exports/
 .DS_Store
 Thumbs.db
 ffmpeg.exe
+
+# Downloaded public datasets (DUEL x ARTEX) — untrusted, never committed
+data/
