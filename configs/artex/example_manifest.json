@@ -1,0 +1,98 @@
+{
+  "_doc": "Example episode manifest for the DUEL x ARTEX lab (pipeline smoke test, not a results config). Three single-step episodes from EVTX-ATTACK-SAMPLES (GPL-3.0) plus one shared benign set from NextronSystems/evtx-baseline (Apache-2.0, release v0.8.5, asset win7-x86.tgz: Security and Sysmon channels). Refs and sha256 are pinned in scripts/public_evtx_sources.json and data/public_evtx.lock.json. Step and benign paths are relative to data/public_evtx/; copy this file there before running (the adapter rejects paths that leave the manifest directory). The .jsonl files are not in git: create them with the command in configs/artex/README.md. The benign set is scripted lab activity on one Win7 VM, so FP rates are bounded by that baseline.",
+  "episodes": [
+    {
+      "episode_id": "eas-ca-lsass-dumpert-memdump",
+      "source": "EVTX-ATTACK-SAMPLES",
+      "metadata": {
+        "license": "GPL-3.0",
+        "upstream_ref": "4ceed2f4706daf601c212a8f91c113dd85349a2c",
+        "benign_source": {
+          "repo": "NextronSystems/evtx-baseline",
+          "release_tag": "v0.8.5",
+          "asset": "win7-x86.tgz",
+          "license": "Apache-2.0"
+        }
+      },
+      "steps": [
+        {
+          "technique_id": "T1003.001",
+          "events": "evtx-attack-samples/Credential Access/sysmon_10_11_outlfank_dumpert_and_andrewspecial_memdump.jsonl",
+          "evtx": "evtx-attack-samples/Credential Access/sysmon_10_11_outlfank_dumpert_and_andrewspecial_memdump.evtx"
+        }
+      ],
+      "benign": [
+        {
+          "events": "evtx-baseline/Security.jsonl",
+          "evtx": "evtx-baseline/Security.evtx"
+        },
+        {
+          "events": "evtx-baseline/Microsoft-Windows-Sysmon%4Operational.jsonl",
+          "evtx": "evtx-baseline/Microsoft-Windows-Sysmon%4Operational.evtx"
+        }
+      ]
+    },
+    {
+      "episode_id": "eas-exec-regsvr32-sct",
+      "source": "EVTX-ATTACK-SAMPLES",
+      "metadata": {
+        "license": "GPL-3.0",
+        "upstream_ref": "4ceed2f4706daf601c212a8f91c113dd85349a2c",
+        "benign_source": {
+          "repo": "NextronSystems/evtx-baseline",
+          "release_tag": "v0.8.5",
+          "asset": "win7-x86.tgz",
+          "license": "Apache-2.0"
+        }
+      },
+      "steps": [
+        {
+          "technique_id": "T1218.010",
+          "events": "evtx-attack-samples/Execution/exec_sysmon_lobin_regsvr32_sct.jsonl",
+          "evtx": "evtx-attack-samples/Execution/exec_sysmon_lobin_regsvr32_sct.evtx"
+        }
+      ],
+      "benign": [
+        {
+          "events": "evtx-baseline/Security.jsonl",
+          "evtx": "evtx-baseline/Security.evtx"
+        },
+        {
+          "events": "evtx-baseline/Microsoft-Windows-Sysmon%4Operational.jsonl",
+          "evtx": "evtx-baseline/Microsoft-Windows-Sysmon%4Operational.evtx"
+        }
+      ]
+    },
+    {
+      "episode_id": "eas-persist-accessibility-osk",
+      "source": "EVTX-ATTACK-SAMPLES",
+      "metadata": {
+        "license": "GPL-3.0",
+        "upstream_ref": "4ceed2f4706daf601c212a8f91c113dd85349a2c",
+        "benign_source": {
+          "repo": "NextronSystems/evtx-baseline",
+          "release_tag": "v0.8.5",
+          "asset": "win7-x86.tgz",
+          "license": "Apache-2.0"
+        }
+      },
+      "steps": [
+        {
+          "technique_id": "T1546.008",
+          "events": "evtx-attack-samples/Persistence/persistence_accessibility_features_osk_sysmon1.jsonl",
+          "evtx": "evtx-attack-samples/Persistence/persistence_accessibility_features_osk_sysmon1.evtx"
+        }
+      ],
+      "benign": [
+        {
+          "events": "evtx-baseline/Security.jsonl",
+          "evtx": "evtx-baseline/Security.evtx"
+        },
+        {
+          "events": "evtx-baseline/Microsoft-Windows-Sysmon%4Operational.jsonl",
+          "evtx": "evtx-baseline/Microsoft-Windows-Sysmon%4Operational.evtx"
+        }
+      ]
+    }
+  ]
+}

@@ -897,6 +897,13 @@ Click **⬇ DATASET** on the [Export page](http://localhost:8000/export) to gene
 
 ---
 
+## DUEL x ARTEX Lab (research track, Phase 1)
+
+Can agentic attackers poison AI defenders? Phase 1 adds a rule validator, an episode
+schema for public EVTX data, a Windows Sigma Defender mode, a Chainsaw evaluator, and
+metrics with bootstrap CIs. Public data only. See [`docs/artex_lab.md`](docs/artex_lab.md)
+(threat model) and [`docs/artex_lab_plan.md`](docs/artex_lab_plan.md) (plan and findings).
+
 ## Citation
 
 ```bibtex

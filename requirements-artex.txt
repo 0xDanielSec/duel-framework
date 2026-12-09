@@ -1,0 +1,5 @@
+# Optional dependencies for the DUEL x ARTEX lab (EVTX parsing).
+# Install: python -m pip install -r requirements-artex.txt
+-r requirements.txt
+python-evtx>=0.8.1
+defusedxml>=0.7.1

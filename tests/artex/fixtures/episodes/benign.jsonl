@@ -1,0 +1,2 @@
+{"EventID": "1", "Channel": "Microsoft-Windows-Sysmon/Operational", "Computer": "WS01.lab.local", "EventRecordID": "100", "TimeCreated": "2024-01-01T08:00:00.000Z", "Image": "C:\\Windows\\explorer.exe", "CommandLine": "explorer.exe"}
+{"EventID": "1", "Channel": "Microsoft-Windows-Sysmon/Operational", "Computer": "WS01.lab.local", "EventRecordID": "101", "TimeCreated": "2024-01-01T08:01:00.000Z", "Image": "C:\\Program Files\\Mozilla Firefox\\firefox.exe", "CommandLine": "firefox.exe"}

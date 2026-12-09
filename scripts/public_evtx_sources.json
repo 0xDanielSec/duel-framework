@@ -1,0 +1,48 @@
+{
+  "_doc": "Public EVTX sources for the DUEL x ARTEX lab. Refs are pinned commits; upstream publishes no checksums, so fetch_public_evtx.py records sha256 of every downloaded archive and extracted file in data/public_evtx.lock.json and verifies them on re-run. Facts below were read from the upstream READMEs/GitHub API on 2026-12-08.",
+  "sources": {
+    "evtx-attack-samples": {
+      "kind": "github_archive",
+      "repo": "sbousseaden/EVTX-ATTACK-SAMPLES",
+      "ref": "4ceed2f4706daf601c212a8f91c113dd85349a2c",
+      "ref_note": "latest commit on master (2023-01-24)",
+      "license": "GPL-3.0",
+      "include": [
+        "*.evtx"
+      ],
+      "content": "About 200 EVTX samples grouped by ATT&CK tactic.",
+      "benign": "No. The README describes attack and post-exploitation samples only. Non-attack records inside a file are unlabelled background, not a benign baseline."
+    },
+    "security-datasets": {
+      "kind": "github_archive",
+      "repo": "OTRF/Security-Datasets",
+      "ref": "d9d40ef123d2c87d5d3df28c96bcab4f0faccc87",
+      "ref_note": "commit 2023-09-20; repo pushed_at is later (2024-03-20), so this may not be the newest commit",
+      "license": "unclear: GitHub API reports MIT, README section says GPL-3.0; check LICENSE before redistributing",
+      "include": [
+        "datasets/*.zip",
+        "datasets/*.json",
+        "datasets/*.tar.gz"
+      ],
+      "content": "Per-technique datasets (format to be confirmed after fetch). Large download.",
+      "benign": "README says the project 'contributes malicious and benign datasets'; specific benign sets not yet identified."
+    },
+    "evtx-baseline": {
+      "kind": "github_release",
+      "repo": "NextronSystems/evtx-baseline",
+      "ref": "394bd48339f84b16053ad4804b894ab00c8a6c74",
+      "ref_note": "commit of release tag v0.8.5 (published 2026-09-14). Large files live only in release assets.",
+      "release_tag": "v0.8.5",
+      "asset": "win7-x86.tgz",
+      "archive_sha256": "e755f3cd48f8a3dc8877c46622339cd44fa0929981fcfd79ada63c2bafb62b9f",
+      "asset_note": "Smallest image that has both Security and Sysmon (11 MB archive; Sysmon 129 MB, Security 1.1 MB extracted). win10-client.tgz has a 799 MB Sysmon log, too large for the per-rule in-process gate. The asset size is unchanged since v0.4, so earlier tags likely hold the same bytes (not verified).",
+      "license": "Apache-2.0 (LICENSE file and GitHub API, checked 2026-12-09)",
+      "include": [
+        "Security.evtx",
+        "Microsoft-Windows-Sysmon%4Operational.evtx"
+      ],
+      "content": "Goodware EVTX from lab VMs (Win7, Win10, Win11, Server 2022 incl. AD) with software installs and scripted user interaction, Sysmon enabled. Only the Win7 x86 Security and Sysmon channels are extracted.",
+      "benign": "Yes, but lab-generated: scripted activity in trial VMs, not real user behaviour. FP rates against it are bounded by that baseline."
+    }
+  }
+}
