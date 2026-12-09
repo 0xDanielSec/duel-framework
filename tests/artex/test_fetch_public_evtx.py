@@ -29,7 +29,8 @@ def _fetcher_from(archive: Path):
 
 def test_sources_file_is_complete():
     srcs = f.load_sources()
-    assert set(srcs) == {"evtx-attack-samples", "security-datasets", "evtx-baseline"}
+    assert set(srcs) == {"evtx-attack-samples", "security-datasets", "evtx-baseline",
+                         "evtx-baseline-win10"}
     for s in srcs.values():
         assert {"kind", "repo", "license", "include", "content", "benign"} <= set(s)
     assert len(srcs["evtx-attack-samples"]["ref"]) == 40

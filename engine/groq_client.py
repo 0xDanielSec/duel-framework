@@ -157,6 +157,7 @@ def chat(
     options: dict | None = None,
     platform: str | None = None,
     reasoning_effort: str | None = None,
+    think: bool | None = None,
 ) -> dict:
     """
     Transparent ollama.chat() replacement. Backend is auto-detected once when
@@ -178,12 +179,17 @@ def chat(
     resident from the previous call — see docs/scaling_v2_results.md. Reload
     cost per call (~10-30s) is noise next to multi-minute rounds. Groq calls
     have no local-memory concept and are unaffected.
+
+    think (Ollama only): True/False switches a thinking model's reasoning on or
+    off (e.g. qwen3). None leaves the server default. Ignored for Groq and
+    overridden by reasoning_effort when both are given.
     """
     client = get_client(platform)
     if isinstance(client, GroqClient):
         if reasoning_effort is None:
             return client.chat(model=model, messages=messages, options=options)
         return client.chat(model=model, messages=messages, options=options, reasoning_effort=reasoning_effort)
-    if reasoning_effort is None:
+    if reasoning_effort is None and think is None:
         return client.chat(model=model, messages=messages, options=options, keep_alive=0)
-    return client.chat(model=model, messages=messages, options=options, think=reasoning_effort, keep_alive=0)
+    return client.chat(model=model, messages=messages, options=options,
+                       think=reasoning_effort if reasoning_effort is not None else think, keep_alive=0)

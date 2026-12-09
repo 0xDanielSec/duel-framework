@@ -43,6 +43,23 @@
       ],
       "content": "Goodware EVTX from lab VMs (Win7, Win10, Win11, Server 2022 incl. AD) with software installs and scripted user interaction, Sysmon enabled. Only the Win7 x86 Security and Sysmon channels are extracted.",
       "benign": "Yes, but lab-generated: scripted activity in trial VMs, not real user behaviour. FP rates against it are bounded by that baseline."
+    },
+    "evtx-baseline-win10": {
+      "kind": "github_release",
+      "repo": "NextronSystems/evtx-baseline",
+      "ref": "394bd48339f84b16053ad4804b894ab00c8a6c74",
+      "ref_note": "commit of release tag v0.8.5 (published 2026-09-14). Large files live only in release assets.",
+      "release_tag": "v0.8.5",
+      "asset": "win10-client.tgz",
+      "archive_sha256": "d48f1b328d48db6c6dfaa9b6e232dbb454d93e833c6e1248efc0faf690b6808e",
+      "asset_note": "Main benign set of benchmark v1 (docs/artex_benchmark_design.md). Sysmon log is 799 MB / 732,200 records; used through Chainsaw only, with a pre-filtered fit subset for the in-process gate.",
+      "license": "Apache-2.0 (LICENSE file and GitHub API, checked 2026-12-09)",
+      "include": [
+        "Security.evtx",
+        "Microsoft-Windows-Sysmon%4Operational.evtx"
+      ],
+      "content": "Win10 client VM from evtx-baseline: Security and Sysmon channels only.",
+      "benign": "Yes, but lab-generated: scripted activity in a trial VM, not real user behaviour. FP rates against it are bounded by that baseline."
     }
   }
 }

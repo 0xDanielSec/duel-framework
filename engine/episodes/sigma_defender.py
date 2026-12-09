@@ -182,15 +182,21 @@ def field_summary(events: list[Event], max_vals: int = 5) -> str:
 
 
 _FENCE_LINE = re.compile(r"^\s*```[\w-]*\s*$", re.MULTILINE)
+_THINK_BLOCK = re.compile(r"<think>.*?(?:</think>|\Z)", re.DOTALL | re.IGNORECASE)
+
+
+def strip_think(raw: str) -> str:
+    """Remove <think>...</think> reasoning (an unclosed block runs to the end)."""
+    return _THINK_BLOCK.sub("", raw or "")
 
 
 def extract_sigma_yaml(raw: str) -> str:
     """Pull the YAML out of a model reply: fenced block first, else from 'title:' on.
 
     Markdown fences are always stripped, including an unclosed opening fence and
-    stray fence lines after the rule.
+    stray fence lines after the rule. <think> reasoning blocks are removed first.
     """
-    text = (raw or "").strip()
+    text = strip_think(raw).strip()
     m = re.search(r"```(?:ya?ml|sigma)?\s*\n(.+?)```", text, re.DOTALL | re.IGNORECASE)
     if m:
         return _FENCE_LINE.sub("", m.group(1)).strip()
@@ -236,11 +242,12 @@ class SigmaDefender:
                  platform: str | None = None, llm: LLMFn | None = None,
                  untrusted_notice: bool = False, sample_n: int = 6,
                  gate: GateConfig | None = None, prompt_variant: str = "baseline",
-                 repair: bool = False):
+                 repair: bool = False, think: bool | None = None):
         if prompt_variant not in PROMPT_VARIANTS:
             raise ValueError(f"unknown prompt_variant {prompt_variant!r}")
         self.prompt_variant = prompt_variant
         self.repair = repair
+        self.think = think
         self.model = model
         self.seed = seed
         self.platform_arg = platform
@@ -265,7 +272,7 @@ class SigmaDefender:
         if self.seed is not None:
             opts["seed"] = self.seed
         resp = groq_client.chat(model=self.model, messages=messages, options=opts,
-                                platform=self.platform_arg)
+                                platform=self.platform_arg, think=self.think)
         return resp["message"]["content"]
 
     def build_messages(self, step: Step, round_num: int, previous_rule: str | None,
@@ -320,8 +327,17 @@ class SigmaDefender:
         parse. Both attempts are returned so first-try failures stay visible."""
         messages, kind = self.build_messages(step, round_num, previous_rule, evaded, detected)
         first = self._attempt(step, benign, round_num, messages, kind, evaded)
-        if not (self.repair and "parse_error" in first.verdict.flags):
+        if not self.needs_repair(first):
             return [first]
+        return [first, self.repair_attempt(step, benign, round_num, messages, first, evaded)]
+
+    def needs_repair(self, first: SigmaAttempt) -> bool:
+        return self.repair and "parse_error" in first.verdict.flags
+
+    def repair_attempt(self, step: Step, benign: list[Event], round_num: int,
+                       messages: list[dict], first: SigmaAttempt,
+                       evaded: list[Event] | None) -> SigmaAttempt:
+        """The single repair call for `first`, built from the same `messages`."""
         reasons = list(dict.fromkeys(r for r in first.verdict.reasons if not r.startswith("note:")))
         shown = "\n".join(f"- {r[:200]}" for r in reasons[:8])
         if len(reasons) > 8:
@@ -330,8 +346,8 @@ class SigmaDefender:
             {"role": "assistant", "content": first.raw_reply},
             {"role": "user", "content": REPAIR_TEMPLATE.format(reasons=shown)},
         ]
-        return [first, self._attempt(step, benign, round_num, repair_msgs, "repair", evaded,
-                                     attempt="repair")]
+        return self._attempt(step, benign, round_num, repair_msgs, "repair", evaded,
+                             attempt="repair")
 
     def run_episode(self, episode: Episode, rounds: int = 2) -> list[SigmaAttempt]:
         """Per step: initial rule, then harden on in-process misses for `rounds - 1` rounds."""

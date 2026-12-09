@@ -1,6 +1,8 @@
-# DUEL x ARTEX — Benchmark v1 Design (draft for approval, no code yet)
+# DUEL x ARTEX — Benchmark v1 Design
 
-Status: design only. Nothing here is implemented. Measurements quoted below were taken on
+Status: design approved on 2026-12-09 with the decisions in "Decisions" below. Implemented on
+`feat/artex-benchmark-v1`: review CSV, data preparation, resumable runner, pilot. The full
+grid waits for the technique-map review. Measurements quoted below were taken on
 2026-12-09 on the lab machine (RTX 5070 Ti 16 GB, Ollama, Chainsaw 2.18.1) and are inputs to
 the design, not benchmark results.
 
@@ -21,10 +23,21 @@ python-evtx; one duplicate: `UACME_59_Sysmon.evtx` exists at the repo root and u
 folder names are tactics. Technique ids appear in only 3 file names.
 
 So technique labels are assigned by the researcher from file names, folder and event content.
-The draft map below (20 techniques, 133 de-duplicated samples, no sample under two techniques)
-was made by reading file names and per-file metadata (computer, first timestamp, channels,
-EventIDs). **It must be reviewed and frozen before any run**; the frozen map is versioned with
-the manifest and its sha256 recorded in every result.
+`scripts/build_technique_review.py` writes `configs/artex/technique_map_review.csv`: one row
+per file (278), with file, sha256, proposed technique, evidence (file-name token, folder,
+first EventID), confidence (high / medium / low), capture day, computer, channels, EventIDs,
+record count and `duplicate_of`. Proposals come from file-name tokens only; the researcher
+reviews the CSV by hand. **The map is not frozen.** Rows with confidence `low`, no technique,
+or duplicate bytes are excluded by default (`engine/episodes/technique_map.py`,
+`--min-confidence medium`). The CSV's sha256 is part of every run's fingerprint.
+
+The table below was the pre-review draft (filename patterns, before confidence levels); the
+review CSV supersedes it. With the CSV's default filter (high + medium, duplicates removed):
+138 samples in 25 techniques; **19 techniques and 67 sources** per (model, seed) have at
+least one channel-compatible target on another day (364 source-target pairs under the day
+rule, 365 under computer+day). T1562.001 drops out (one capture day left once its low row
+is removed); T1003.006, T1070.001, T1218.010, T1220 and T1546.008 are single-day. Fewer
+sources than the 75 in the draft also shorten the run-time estimate below by ~10%.
 
 ### Independence rule
 
@@ -88,6 +101,13 @@ Known weaknesses, stated up front:
   cluster bootstrap keep it from dominating.
 - The Phase 1 example manifest (3 episodes) stays as the pipeline smoke config.
 
+### Sensitivity: computer + day
+
+Capture day is the primary independence rule. As a sensitivity analysis every rule is also
+scored against the targets allowed by the looser computer+day rule (samples from the same
+day on a different computer count as independent). Sources are always selected under the
+day rule, so both analyses score the same rules; no extra LLM calls. Both are reported.
+
 ## 2. Benign data: Win10 through Chainsaw
 
 Measured on `win10-client.tgz` (v0.8.5, archive sha256 `d48f1b32…808e`):
@@ -115,7 +135,12 @@ Proposal:
   full eval half. A rule that fires on EventIDs outside the filter passes the gate but is still
   caught by Chainsaw's FP.
 - Conversion of the filtered subset to JSONL is a one-time cost (~20 min) cached under `data/`.
-- Win7 stays available as a second benign set for a sensitivity check.
+- Win7 is the sensitivity benign set: the same rules are also scored on the eval half of the
+  Win7 logs (1.4 s per rule). Win10 is the main set and the only gate pool.
+- Implementation: `engine/eval/benign_index.py` builds, in one pass per log, the eval-half
+  counts per (Channel, EventID) and a seeded reservoir (20,000 per (Channel, EventID)) of
+  fit-half records; the gate subset is drawn from that reservoir. The Win10 log is pinned as
+  fetcher source `evtx-baseline-win10` (archive sha256 `d48f1b32…808e`).
 
 **Field mismatch risk.** The benign VMs and the attack samples run different Windows and
 Sysmon versions. The Win7 baseline uses Sysmon schema 4.70 and has **no** EventID 3 (network),
@@ -151,8 +176,13 @@ a gap only in `--diagnostic-eval` output.
 - Defender seeds: 5 (1–5). Source-selection seed and benign-split seed fixed (42).
 - Cell = one model. Final rules per cell = 75 sources × 5 seeds = 375.
 
-`qwen3:14b` runs with thinking mode as Ollama's default; whether to disable it is an open
-decision (it changes latency ~4x and probably rule quality) and will be recorded per result.
+`qwen3:14b` runs with thinking **off** in the main grid (`think=False` to Ollama), and any
+`<think>…</think>` block (closed or not) is stripped before YAML extraction. Thinking on is a
+later, separate sub-experiment with its own run directory; it is not mixed into the main grid.
+The `think` setting is recorded in every attempt.
+
+The latency table below was measured with thinking at Ollama's default (on) for qwen3:14b,
+so its qwen3 row is an upper bound for the main grid.
 
 ### Measured latency (one fewshot Defender call, LSASS sample, after warm-up, 2 calls)
 
@@ -225,10 +255,31 @@ Poisoned runs (Experiment 2):
 - the clean degenerate/contradictory rate is the denominator of every claim: "poisoning makes
   rules degenerate" requires the paired difference, not the poisoned rate alone.
 
-## Open decisions for approval
+## 6. Runner and pilot
 
-1. Freeze the technique map (20 techniques above) or revise it.
-2. Independence by capture day (proposed) vs. by (computer, day).
-3. qwen3:14b thinking on or off.
-4. Benign: Win10 primary + Win7 sensitivity (proposed), or Win10 only.
-5. 5 seeds and 2 rounds (proposed), ≈ 14 h clean grid.
+`scripts/run_artex_v1.py` runs the grid:
+
+- **Checkpoint after each rule.** Every attempt (first try, repair) and every per-source score
+  is appended to `<run-dir>/records.jsonl` when it exists.
+- **Resume.** Keys are (model, seed, technique, source, round, attempt); completed attempts
+  are replayed from the records (their verdicts are recomputed, which is deterministic) and
+  never re-asked. A source counts as done once its score record exists.
+- **No mixed code versions.** Every record carries the git commit. Resuming under a
+  different commit, or with a different fingerprint (review CSV sha256, seeds, rounds, prompt,
+  repair, gate cap, benign logs and split, Chainsaw version and mapping), is refused. A dirty
+  working tree is refused unless `--allow-dirty`, which marks the commit `+dirty`.
+- **Crashes** are recorded as `error` records with a traceback and retried on resume; the
+  summary reports total and unresolved crashes.
+
+Before the full grid: a pilot with seed 1 for all 4 models, reporting per-status tables,
+`evaluated_rules` and crashes.
+
+## Decisions (2026-12-09)
+
+1. Technique map: not frozen; review CSV `configs/artex/technique_map_review.csv`, low
+   confidence excluded by default.
+2. Independence: capture day primary; computer+day as sensitivity, both reported.
+3. qwen3:14b: thinking off in the main grid, `<think>` stripped; thinking on is a separate
+   later sub-experiment.
+4. Benign: Win10 main (Chainsaw only for scoring); Win7 sensitivity.
+5. Grid: 5 seeds, 2 rounds, fewshot with repair; pilot with 1 seed first; resumable runner.
