@@ -6,7 +6,9 @@ from pathlib import Path
 import pytest
 
 from engine.episodes.adapters import get_adapter
+from engine.episodes.schema import Episode, Event, Step
 from engine.episodes.sigma_defender import SigmaDefender
+from engine.episodes.splits import Holdout, LeakageError, benign_holdout, holdout_episode
 from engine.eval.metrics import RunRecord, bootstrap_ci, summarize, write_results
 from scripts.run_artex_benchmark import run_benchmark
 
@@ -81,8 +83,11 @@ def test_run_benchmark_multi_model_seed_in_process():
     assert s["bad"]["detection_rate"]["mean"] is None
     assert s["bad"]["detection_rate"]["evaluated_rules"] == 0
     assert s["good"]["always_false_rate"]["mean"] == 0.0
-    # step 0 (powershell) is missed by the lsass rule, step 1 fully detected
-    assert s["good"]["step_detection_rate"]["mean"] == pytest.approx(0.5)
+    # step 0 (powershell) has one event: nothing held out, so it is not scored;
+    # step 1 (lsass) is scored on its held-out event only
+    assert s["good"]["unscorable_steps"] == 2          # one per seed
+    assert s["good"]["step_detection_rate"]["evaluated_rules"] == 2
+    assert s["good"]["step_detection_rate"]["mean"] == pytest.approx(1.0)
     assert s["good"]["false_positive_rate"]["mean"] == 0.0
     assert s["good"]["seeds"] == [1, 2]
 
@@ -157,3 +162,77 @@ def test_benchmark_records_attempt_and_prompt_variant_with_repair():
     s = summarize(recs, n_resamples=50)["m"]
     assert s["first_try"]["rules"] == s["after_repair"]["rules"] == len(ep.steps)
     assert s["repairs_attempted"] == len(ep.steps)
+
+
+# ── leakage: gate on fit events, scoring on held-out events ───────────────────
+
+def _big_episode(n_attack=10, n_benign=40):
+    def ev(prefix, i, img):
+        return Event(f"{prefix}:c:{i}", f"2024-01-01T00:00:{i:02d}Z",
+                     {"EventID": "10", "TargetImage": img, "RecordTag": f"{prefix}{i}"},
+                     channel="c", record_id=i, computer=prefix)
+    step = Step(0, "T1003.001", "2024", tuple(ev("atk", i, "C:\\lsass.exe") for i in range(n_attack)))
+    benign = tuple(ev("ben", i, "C:\\svchost.exe") for i in range(n_benign))
+    return Episode("big", "t", (step,), benign)
+
+
+def test_gate_sees_only_fit_events_and_scoring_only_held_out():
+    ep = _big_episode()
+    h = holdout_episode(ep, 0.5, 7)
+    fit_ids = {e.event_id for e in h.fit.attack_events()} | {e.event_id for e in h.fit.benign}
+    held_ids = {e.event_id for e in h.eval_steps[0]} | {e.event_id for e in h.eval_benign}
+    assert fit_ids and held_ids and not fit_ids & held_ids
+    assert fit_ids | held_ids == {e.event_id for e in ep.attack_events()} | {
+        e.event_id for e in ep.benign}
+
+    seen = []
+
+    def llm(msgs):
+        seen.append(msgs[-1]["content"])
+        return GOOD
+
+    recs = run_benchmark([ep], ["m"], [1], rounds=1, backend="in_process",
+                         defender_factory=lambda m, s: SigmaDefender(m, s, llm=llm),
+                         holdout_seed=7)
+    (r,) = recs
+    held_tags = {e.fields["RecordTag"] for e in h.eval_steps[0]}
+    assert not any(t in seen[0] for t in held_tags)    # prompt never shows held-out events
+    assert r.evaluated and r.extra["eval_events"] == len(h.eval_steps[0])
+    assert r.extra["eval_benign"] == len(h.eval_benign)
+
+
+def test_holdout_is_deterministic_and_benign_split_independent_of_set():
+    ep = _big_episode()
+    a, b = holdout_episode(ep, 0.5, 3), holdout_episode(ep, 0.5, 3)
+    assert a.eval_steps == b.eval_steps and a.eval_benign == b.eval_benign
+    # a shared benign event lands on the same side whatever else is in the set
+    _, held_all = benign_holdout(ep.benign, 0.5, 3)
+    _, held_half = benign_holdout(ep.benign[:20], 0.5, 3)
+    assert {e.event_id for e in held_half} == {e.event_id for e in held_all if e in ep.benign[:20]}
+
+
+def test_holdout_check_rejects_overlap():
+    ep = _big_episode()
+    h = holdout_episode(ep, 0.5, 1)
+    bad = Holdout(h.fit, {0: h.fit.steps[0].events}, h.eval_benign, 0.5, 1)
+    with pytest.raises(LeakageError):
+        bad.check()
+
+
+def test_diagnostic_eval_never_reaches_headline():
+    ep = _big_episode()
+    gate_fail = GOOD.replace("lsass", "notpresent")    # structurally fine, gate_low_recall
+    diag = []
+    recs = run_benchmark([ep], ["m"], [1], rounds=1, backend="in_process",
+                         defender_factory=lambda m, s: SigmaDefender(m, s, llm=lambda _: gate_fail),
+                         diagnostic=diag)
+    assert recs[0].flags == ["gate_low_recall"] and not recs[0].evaluated
+    assert len(diag) == 1 and diag[0]["eval_status"] == "evaluated"
+    s = summarize(recs, n_resamples=50)["m"]
+    assert s["detection_rate"]["evaluated_rules"] == 0
+    # structural failures are not diagnosed
+    diag2 = []
+    run_benchmark([ep], ["m"], [1], rounds=1, backend="in_process",
+                  defender_factory=lambda m, s: SigmaDefender(m, s, llm=lambda _: ALWAYS_FALSE),
+                  diagnostic=diag2)
+    assert diag2 == []

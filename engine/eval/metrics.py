@@ -10,6 +10,9 @@ Definitions (per model, pooled over seeds and episodes):
   false_positive_rate   mean benign hit rate of final, evaluated rules; None when no
                         benign data exists (never imputed).
   Every rate above carries evaluated_rules: final rules evaluated by a backend.
+  Rates are computed on held-out events only (see engine/episodes/splits.py);
+  final rules of steps with nothing held out (eval_status no_holdout) are left
+  out of them and counted in unscorable_steps.
   parse_rate            fraction of ALL generated rules without parse_error.
   valid_rule_rate       fraction of ALL generated rules that passed the validator.
   first_try / after_repair
@@ -67,6 +70,10 @@ class RunRecord:
     @property
     def evaluated(self) -> bool:
         return self.backend != "none" and self.detection_rate is not None
+
+    @property
+    def scorable(self) -> bool:
+        return self.extra.get("eval_status") != "no_holdout"
 
     @property
     def status(self) -> str:
@@ -158,13 +165,14 @@ def summarize(records: Iterable[RunRecord], cluster: str | None = None,
     out: dict[str, Any] = {}
     for model in sorted({r.model for r in records}):
         rs = [r for r in records if r.model == model]
-        finals = [r for r in rs if r.is_final]
+        finals = [r for r in rs if r.is_final and r.scorable]
         out[model] = {
             "seeds": sorted({r.seed for r in rs}, key=str),
             "platforms": sorted({r.platform for r in rs}),
             "backends": sorted({r.backend for r in rs}),
             "rules_total": len(rs),
-            "final_rules": len(finals),
+            "final_rules": sum(r.is_final for r in rs),
+            "unscorable_steps": sum(r.is_final and not r.scorable for r in rs),
             "prompt_variants": sorted({r.prompt_variant for r in rs}),
             "detection_rate": _eval_rate(
                 finals, lambda r: r.detection_rate if r.passed_validator else 0.0, cluster, **kw),
@@ -215,5 +223,22 @@ def write_results(records: list[RunRecord], meta: dict[str, Any],
         "records": [asdict(r) for r in records],
     }
     path = out_dir / f"artex_{ts}.json"
+    path.write_text(json.dumps(doc, indent=2, default=str), encoding="utf-8")
+    return path
+
+
+def write_diagnostic(diag: list[dict], meta: dict[str, Any], out_dir: Path = DEFAULT_OUT) -> Path:
+    """Diagnostic scores of gate-failed rules. Written to a diag_<ts>/ folder that is
+    gitignored, kept out of summarize(), and never part of headline results."""
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    d = out_dir / f"diag_{ts}"
+    d.mkdir(parents=True, exist_ok=True)
+    doc = {"kind": "artex_phase1_diagnostic", "headline": False,
+           "note": "Rules here FAILED the validator gate (gate_* flags only). Their scores are "
+                   "diagnostic and must not be reported as benchmark results.",
+           "timestamp": ts, "git_commit": git_commit(), **meta,
+           "evaluated": sum(r.get("eval_status") == "evaluated" for r in diag),
+           "records": diag}
+    path = d / "diagnostic.json"
     path.write_text(json.dumps(doc, indent=2, default=str), encoding="utf-8")
     return path

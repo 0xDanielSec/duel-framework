@@ -115,3 +115,17 @@ def test_load_time_rejection_message(tools):
                         stderr="[x] No valid detection rules were found in the provided paths")
     with pytest.raises(se.ChainsawError, match="rejected the rule at load time"):
         se.evaluate_rule(RULE, _episode(), runner=runner)
+
+
+def test_ignored_fit_events_are_not_scored(tools):
+    from dataclasses import replace
+    ep = _episode()
+    fit = [e for e in ep.benign if e.record_id == 100]
+    assert fit, "fixture must contain benign record 100"
+    scored = replace(ep, benign=tuple(e for e in ep.benign if e.record_id != 100))
+    hits = [{"kind": "aggregate", "name": "t", "documents": [_doc(100), _doc(501)]}]
+    r = se.evaluate_rule(RULE, scored, runner=FakeRunner(json.dumps(hits)), ignore_events=fit)
+    assert r.ignored_hits == 1 and r.unmapped_hits == 0
+    assert (r.benign_hits, r.benign_total) == (0, len(scored.benign))
+    with pytest.raises(se.ChainsawError, match="ignored"):
+        se.evaluate_rule(RULE, ep, runner=FakeRunner("[]"), ignore_events=fit)

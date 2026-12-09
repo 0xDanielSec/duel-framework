@@ -148,6 +148,7 @@ class EvalResult:
     benign_hits: int = 0
     benign_fp_rate: float | None = None
     unmapped_hits: int = 0
+    ignored_hits: int = 0  # hits on fit-side events: excluded from every rate
     reasons: list[str] = field(default_factory=list)
 
     @property
@@ -181,7 +182,14 @@ def _index(events: list[Event]) -> dict[tuple, Event]:
 
 def evaluate_rule(rule_yaml: str, episode: Episode, *, binary: str | None = None,
                   mapping: str | None = None, verdict: RuleVerdict | None = None,
-                  runner: Runner = subprocess.run, timeout: int = 600) -> EvalResult:
+                  runner: Runner = subprocess.run, timeout: int = 600,
+                  ignore_events: list[Event] | tuple[Event, ...] = ()) -> EvalResult:
+    """Score `rule_yaml` on the attack and benign events of `episode`.
+
+    Chainsaw hunts whole EVTX files, so it also sees records the caller holds out
+    of scoring (the fit side of an event-level holdout). Pass those as
+    `ignore_events`: their hits are counted in `ignored_hits` and nowhere else.
+    """
     rule_hash = hashlib.sha256(rule_yaml.encode("utf-8")).hexdigest()
     if verdict is not None and not verdict.passed:
         return EvalResult(status="rejected_by_validator", episode_id=episode.episode_id,
@@ -199,6 +207,9 @@ def evaluate_rule(rule_yaml: str, episode: Episode, *, binary: str | None = None
     clash = set(attack_idx) & set(benign_idx)
     if clash:
         raise ChainsawError(f"attack and benign events share match keys: {sorted(clash)[:3]}")
+    ignore_keys = set(_index(list(ignore_events)))
+    if ignore_keys & (set(attack_idx) | set(benign_idx)):
+        raise ChainsawError("an ignored (fit-side) event is also scored")
     missing = [e.event_id for e in attack_events if e.match_key is None]
 
     evtx = [s.evtx_path for s in episode.steps if s.evtx_path] + list(episode.benign_evtx_paths)
@@ -220,18 +231,21 @@ def evaluate_rule(rule_yaml: str, episode: Episode, *, binary: str | None = None
         raise ChainsawError(f"chainsaw exited {cp.returncode}: {' | '.join(tail)}")
 
     hit_keys: set[tuple] = set()
-    unmapped = 0
+    unmapped = ignored = 0
     for det in parse_chainsaw_json(cp.stdout):
         for doc in hit_documents(det):
             k = document_key(doc)
             if k in attack_idx or k in benign_idx:
                 hit_keys.add(k)
+            elif k in ignore_keys:
+                ignored += 1
             else:
                 unmapped += 1
 
     res = EvalResult(status="evaluated", episode_id=episode.episode_id, rule_sha256=rule_hash,
                      chainsaw_version=chainsaw_version(exe, runner), mapping_path=str(mp),
-                     mapping_sha256=sha256_file(mp), unmapped_hits=unmapped)
+                     mapping_sha256=sha256_file(mp), unmapped_hits=unmapped,
+                     ignored_hits=ignored)
     for e in attack_events:
         res.per_event[e.event_id] = e.match_key in hit_keys if e.match_key else False
     for s in episode.steps:

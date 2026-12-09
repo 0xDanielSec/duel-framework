@@ -130,3 +130,13 @@ def test_xml_entity_expansion_blocked():
     bomb = '<!DOCTYPE r [<!ENTITY a "aaaa">]><Event><System/></Event>'
     with pytest.raises(Exception):
         xml_record_to_flat(bomb)
+
+
+def test_shared_benign_allowed_but_not_attack_relabelled_as_benign():
+    shared = (_ev(9, prefix="ben"),)
+    a = Episode("a", "t", _ep("a", [1]).steps, shared)
+    b = Episode("b", "t", _ep("b", [2]).steps, shared)
+    check_no_leakage([a], [b])          # one benign baseline for every episode is fine
+    c = Episode("c", "t", _ep("c", [3]).steps, (_ev(1, prefix="a"),))
+    with pytest.raises(LeakageError, match="benign"):
+        check_no_leakage([a], [c])
