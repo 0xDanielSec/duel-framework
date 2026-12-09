@@ -33,7 +33,8 @@ def _record(att: SigmaAttempt, ep: Episode, is_final: bool, backend: str, evalua
                     episode_id=ep.episode_id, step_index=att.step_index,
                     technique_id=att.technique_id, round=att.round_num, is_final=is_final,
                     passed_validator=att.verdict.passed, flags=sorted(att.verdict.flags),
-                    backend="none")
+                    backend="none", reasons=list(att.verdict.reasons),
+                    rule_yaml=att.rule_yaml, raw_reply=att.raw_reply)
     if not (is_final and att.verdict.passed):
         return rec
     rec.backend = backend

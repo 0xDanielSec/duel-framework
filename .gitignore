@@ -51,3 +51,6 @@ ffmpeg.exe
 
 # Downloaded public datasets (DUEL x ARTEX) — untrusted, never committed
 data/
+
+# ARTEX pipeline smoke checks: local artefacts, not results
+output/benchmarks/artex/smoke_*/

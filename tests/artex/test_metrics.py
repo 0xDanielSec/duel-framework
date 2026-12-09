@@ -77,9 +77,70 @@ def test_run_benchmark_multi_model_seed_in_process():
                          backend="in_process", defender_factory=factory)
     s = summarize(recs, cluster="seed", n_resamples=200)
     assert s["bad"]["always_false_rate"]["mean"] == 1.0
-    assert s["bad"]["detection_rate"]["mean"] == 0.0
+    # no "bad" rule reached evaluation: the rate is n/a, not 0.0
+    assert s["bad"]["detection_rate"]["mean"] is None
+    assert s["bad"]["detection_rate"]["evaluated_rules"] == 0
     assert s["good"]["always_false_rate"]["mean"] == 0.0
     # step 0 (powershell) is missed by the lsass rule, step 1 fully detected
     assert s["good"]["step_detection_rate"]["mean"] == pytest.approx(0.5)
     assert s["good"]["false_positive_rate"]["mean"] == 0.0
     assert s["good"]["seeds"] == [1, 2]
+
+
+def _bad(flags, final=True, attempt="first_try", rnd=1, seed=1):
+    r = _r(final=final, passed=False, flags=flags, det=None, fp=None, step=None, seed=seed)
+    r.backend, r.attempt, r.round = "none", attempt, rnd
+    return r
+
+
+def test_rates_are_na_when_no_rule_was_evaluated():
+    s = summarize([_bad(["parse_error"]), _bad(["missing_predicate", "over_broad"])],
+                  n_resamples=50)["m"]
+    for key in ("detection_rate", "step_detection_rate", "false_positive_rate"):
+        assert s[key]["mean"] is None and s[key]["ci_low"] is None and s[key]["ci_high"] is None
+        assert s[key]["reported_as"] == "n/a"
+        assert s[key]["evaluated_rules"] == 0
+
+
+def test_evaluated_rules_reported_next_to_rates():
+    s = summarize([_r(det=0.5, fp=0.1), _bad(["parse_error"], seed=2)], n_resamples=50)["m"]
+    assert s["detection_rate"]["evaluated_rules"] == 1
+    assert s["detection_rate"]["mean"] == pytest.approx(0.25)
+    assert s["false_positive_rate"]["evaluated_rules"] == 1
+
+
+def test_parse_and_valid_rule_rates_with_first_try_and_after_repair():
+    recs = [
+        _bad(["parse_error"], final=False, attempt="first_try", rnd=1),
+        _r(final=False, flags=[], det=1.0),          # repair of round 1, valid
+        _bad(["parse_error"], final=True, attempt="first_try", rnd=2),
+    ]
+    recs[1].attempt, recs[1].round = "repair", 1
+    s = summarize(recs, n_resamples=50)["m"]
+    assert s["parse_rate"]["mean"] == pytest.approx(1 / 3)
+    assert s["valid_rule_rate"]["mean"] == pytest.approx(1 / 3)
+    assert s["first_try"]["parse_rate"]["mean"] == 0.0
+    assert s["first_try"]["valid_rule_rate"]["mean"] == 0.0
+    assert s["first_try"]["rules"] == 2
+    assert s["after_repair"]["rules"] == 2           # one outcome per round
+    assert s["after_repair"]["valid_rule_rate"]["mean"] == pytest.approx(0.5)
+    assert s["repairs_attempted"] == 1
+    assert s["status_counts"]["parse_error"] == 2 and s["status_counts"]["valid"] == 1
+
+
+def test_run_record_keeps_reasons_and_rule_text(tmp_path):
+    r = _bad(["parse_error"])
+    r.reasons, r.rule_yaml, r.raw_reply = ["parse_error: x"], "title: t", "```yaml\ntitle: t\n```"
+    doc = json.loads(write_results([r], {}, out_dir=tmp_path).read_text(encoding="utf-8"))
+    rec = doc["records"][0]
+    assert rec["reasons"] == ["parse_error: x"] and rec["rule_yaml"] == "title: t"
+    assert rec["raw_reply"].startswith("```")
+
+
+def test_benchmark_records_carry_validator_reasons_and_rule_text():
+    ep = next(iter(get_adapter("evtx_json").load(FIX / "manifest.json")))
+    reply = "```yaml\ntitle: t\nlogsource: {product: windows}\n```"
+    recs = run_benchmark([ep], ["m"], [1], rounds=1, backend="in_process",
+                         defender_factory=lambda m, s: SigmaDefender(m, s, llm=lambda _: reply))
+    assert all(r.reasons and r.rule_yaml.startswith("title: t") and r.raw_reply == reply
+               for r in recs)
