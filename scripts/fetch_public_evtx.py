@@ -9,11 +9,13 @@ Safety rules:
   * Upstream publishes no checksums. The first fetch records sha256 of the
     archive and every extracted file in data/public_evtx.lock.json; later
     fetches must match it (use --update-lock to accept a deliberate change).
+  * A source may pin `archive_sha256` in public_evtx_sources.json; a download
+    that does not match it is always refused (--update-lock does not apply).
 
 PowerShell examples:
     python scripts\\fetch_public_evtx.py --list
     python scripts\\fetch_public_evtx.py --source evtx-attack-samples
-    python scripts\\fetch_public_evtx.py --source evtx-baseline --release-tag <tag> --asset <name.tgz>
+    python scripts\\fetch_public_evtx.py --source evtx-baseline
     python scripts\\fetch_public_evtx.py --verify
 """
 
@@ -71,6 +73,8 @@ def archive_url(src: dict, release_tag: str | None, asset: str | None) -> str:
     if src["kind"] == "github_archive":
         return f"https://codeload.github.com/{src['repo']}/zip/{src['ref']}"
     if src["kind"] == "github_release":
+        release_tag = release_tag or src.get("release_tag")
+        asset = asset or src.get("asset")
         if not (release_tag and asset):
             raise FetchError("this source needs --release-tag and --asset (see the repo's Releases page)")
         return f"https://github.com/{src['repo']}/releases/download/{release_tag}/{asset}"
@@ -179,6 +183,12 @@ def fetch_source(name: str, src: dict, *, data_dir: Path = DATA_DIR, lock_path: 
         arc = Path(tmp) / "archive.bin"
         fetcher(url, arc, max_bytes)
         arc_sha = sha256_file(arc)
+        pinned = src.get("archive_sha256")
+        default_asset = (release_tag or src.get("release_tag"), asset or src.get("asset")) == (
+            src.get("release_tag"), src.get("asset"))
+        if pinned and default_asset and arc_sha != pinned:
+            raise FetchError(f"{name}: archive sha256 {arc_sha} != pinned {pinned} "
+                             "in public_evtx_sources.json")
         prev = lock.get(name)
         if prev and prev.get("url") == url and prev["archive_sha256"] != arc_sha and not update_lock:
             raise FetchError(f"{name}: archive sha256 {arc_sha} != locked {prev['archive_sha256']} "
@@ -187,7 +197,8 @@ def fetch_source(name: str, src: dict, *, data_dir: Path = DATA_DIR, lock_path: 
             shutil.rmtree(dest)
         files = safe_extract(arc, dest, src["include"])
     entry = {
-        "url": url, "ref": src.get("ref") or release_tag, "asset": asset,
+        "url": url, "ref": src.get("ref") or release_tag,
+        "release_tag": release_tag or src.get("release_tag"), "asset": asset or src.get("asset"),
         "license": src.get("license"), "archive_sha256": arc_sha,
         "files": {f.relative_to(dest).as_posix(): sha256_file(f) for f in sorted(files)},
     }

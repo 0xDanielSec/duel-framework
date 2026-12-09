@@ -43,10 +43,42 @@ def test_url_allow_list():
 
 
 def test_release_source_requires_tag_and_asset():
-    src = f.load_sources()["evtx-baseline"]
+    src = {k: v for k, v in f.load_sources()["evtx-baseline"].items()
+           if k not in ("release_tag", "asset")}
     with pytest.raises(f.FetchError, match="--release-tag"):
         f.archive_url(src, None, None)
     assert f.archive_url(src, "v1", "a.tgz").endswith("/releases/download/v1/a.tgz")
+
+
+def test_evtx_baseline_is_pinned():
+    src = f.load_sources()["evtx-baseline"]
+    assert len(src["ref"]) == 40 and len(src["archive_sha256"]) == 64
+    assert src["license"].startswith("Apache-2.0")
+    assert f.archive_url(src, None, None).endswith(
+        f"/releases/download/{src['release_tag']}/{src['asset']}")
+
+
+def _baseline_tgz(path: Path) -> None:
+    with tarfile.open(path, "w:gz") as tf:
+        for name in ("win7-x86/Security.evtx", "win7-x86/Microsoft-Windows-Sysmon%4Operational.evtx",
+                     "win7-x86/System.evtx"):
+            ti = tarfile.TarInfo(name)
+            ti.size = 4
+            tf.addfile(ti, io.BytesIO(b"EVTX"))
+
+
+def test_pinned_archive_sha256_enforced(tmp_path):
+    arc = tmp_path / "b.tgz"
+    _baseline_tgz(arc)
+    src = dict(f.load_sources()["evtx-baseline"])
+    with pytest.raises(f.FetchError, match="pinned"):
+        f.fetch_source("evtx-baseline", src, data_dir=tmp_path / "d", lock_path=tmp_path / "l.json",
+                       fetcher=_fetcher_from(arc), update_lock=True)
+    src["archive_sha256"] = f.sha256_file(arc)
+    entry = f.fetch_source("evtx-baseline", src, data_dir=tmp_path / "d",
+                           lock_path=tmp_path / "l.json", fetcher=_fetcher_from(arc))
+    assert sorted(entry["files"]) == ["Microsoft-Windows-Sysmon%4Operational.evtx", "Security.evtx"]
+    assert entry["release_tag"] == src["release_tag"] and entry["asset"] == src["asset"]
 
 
 def test_safe_extract_zip_slip_and_filter(tmp_path):
