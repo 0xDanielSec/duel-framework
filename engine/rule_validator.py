@@ -603,7 +603,16 @@ def validate_sigma(rule_text: str | dict, positives: list[dict] | None = None,
             v.reasons.append("note: dynamic gate skipped because the rule cannot be compiled")
         v.passed = not v.flags
         return v
-    match = compile_rule(rule)
+    try:
+        match = compile_rule(rule)
+    except (SigmaSyntaxError, SigmaUnsupported) as exc:
+        # static_sigma returns early (without compiling) on a missing detection
+        # block or condition; those rules are already flagged.
+        if not v.flags:
+            v.add("parse_error", str(exc))
+        v.reasons.append("note: dynamic gate skipped because the rule cannot be compiled")
+        v.passed = False
+        return v
 
     def ids(events: list[dict], prefix: str) -> list[tuple[str, dict]]:
         return [(str(e.get(id_key, f"{prefix}:{i}")), e) for i, e in enumerate(events)]

@@ -197,3 +197,15 @@ def test_matcher_keywords_and_list_of_maps():
 def test_matcher_unsupported_modifier():
     with pytest.raises(SigmaUnsupported):
         compile_rule({"detection": {"s": {"A|base64offset|contains": "x"}, "condition": "s"}})
+
+
+@pytest.mark.parametrize("rule", [
+    "title: t\nlogsource: {product: windows}\n",
+    "title: t\nlogsource: {product: windows}\ndetection: {sel: {EventID: 10}}\n",
+])
+def test_validate_sigma_with_positives_flags_uncompilable_rule_instead_of_raising(rule):
+    # A model rule with no detection block or no condition must be flagged,
+    # not crash the benchmark when positives trigger the dynamic gate.
+    v = validate_sigma(rule, positives=[{"EventID": 10}], benign=[])
+    assert not v.passed
+    assert "missing_predicate" in v.flags
