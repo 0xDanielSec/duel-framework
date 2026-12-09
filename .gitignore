@@ -56,4 +56,4 @@ data/
 output/benchmarks/artex/smoke_*/
 
 # ARTEX diagnostic scores of gate-failed rules: never committed, never headline
-output/benchmarks/artex/diag_*/
+output/benchmarks/artex/**/diag_*/

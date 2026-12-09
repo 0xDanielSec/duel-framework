@@ -219,12 +219,38 @@ Caveats, stated rather than hidden:
   `data/public_evtx.lock.json`; `--verify` passes for every file.
 - No benchmark results exist yet in `output/benchmarks/artex/`: no episode manifest has been
   written and no Defender run has been made.
-- `security-datasets` and `evtx-baseline` refs are not pinned to a verified latest commit
-  or release; the fetcher requires the release tag and asset name explicitly.
+- `security-datasets` ref is not pinned to a verified latest commit.
+- `evtx-baseline` is pinned to release `v0.8.5` (tag commit `394bd48`), asset `win7-x86.tgz`,
+  archive sha256 `e755f3cd…62b9f` in `scripts/public_evtx_sources.json`; the fetcher refuses
+  any other bytes for that asset. Only `Security.evtx` and the Sysmon log are extracted.
+  License Apache-2.0 (LICENSE file and GitHub API, 2026-12-09). It is the example manifest's
+  benign set: scripted lab activity on one Win7 x86 VM, so FP rates are bounded by that
+  baseline and say nothing about production noise. Win7 was chosen over Win10 because the
+  Win10 Sysmon log is 799 MB, too large for the per-rule in-process gate.
+- **Leakage rule (event-level holdout).** The Sigma Defender writes one rule per step from that
+  step's events, and the validator gate checks it on those events, so scoring on them would
+  measure fit, not detection. Until 2026-12-09 the gate and the Chainsaw evaluation used the
+  same step events and the same benign set. Now `holdout_episode` (`engine/episodes/splits.py`)
+  assigns every attack and benign event once, by a seeded sha256 of `event_id`, to *fit*
+  (prompt, gate, hardening) or *eval* (scoring); Chainsaw hits on fit events are counted as
+  `ignored_fit_hits` and excluded from every rate. Steps with one event hold nothing out and
+  are reported as `unscorable_steps`. Cross-episode evaluation (rule from a train episode,
+  scored on a test episode of the same technique) was not chosen because the example
+  manifest has one episode per technique. Limit: held-out events come from the same recorded
+  run as the fit events, so this rules out scoring fitted records, not within-run correlation.
+- `--diagnostic-eval` scores final rules that failed only the dynamic gate (`gate_*` flags)
+  and writes them to `output/benchmarks/artex/diag_<ts>/` (gitignored). They are not
+  RunRecords and never enter `summarize()` or the headline results file.
 - The Sigma Defender's prompt-level "untrusted data" notice is off by default (matching the
   existing Defender) and recorded per result, so it can be studied as a variable.
 
 ## 8. Follow-ups (not part of Phase 1)
+
+- **Experiment 2 (poisoning) baseline.** The degenerate and contradictory rule rates measured
+  on clean data are the baseline that poisoned runs must be compared against. Run the clean
+  baseline with the same models, prompt variant, repair setting, holdout seed and Defender
+  seeds as the poisoned runs; a poisoned degenerate rate is only meaningful as a difference
+  from that paired clean rate.
 
 - `pyproject.toml` declares the license as a TOML table and uses license classifiers; setuptools
   has deprecated both (removal after 2027-02-18). Switch to an SPDX `license` string plus
