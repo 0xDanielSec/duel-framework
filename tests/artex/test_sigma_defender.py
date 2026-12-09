@@ -124,3 +124,64 @@ def test_write_attempts(tmp_path):
     paths = write_attempts([a], tmp_path, ep.episode_id)
     assert {p.suffix for p in paths} == {".yml", ".json"}
     assert "m_1" in paths[0].name
+
+
+SQLISH = """```yaml
+title: bad
+logsource: {product: windows, service: sysmon}
+detection:
+  selection:
+    - EventID == '10'
+  condition:
+    - Image like 'C:\\Temp\\*'
+```"""
+
+
+def test_extract_strips_unclosed_and_stray_fences():
+    assert extract_sigma_yaml("```yaml\ntitle: x\ndetection: {}\n") == "title: x\ndetection: {}"
+    assert "```" not in extract_sigma_yaml("Rule:\n```\ntitle: x\n```\nmore\n```")
+
+
+def test_baseline_prompt_unchanged_and_fewshot_adds_examples_and_forbidden_syntax():
+    from engine.episodes.sigma_defender import PROMPT_VARIANTS, SIGMA_DEFENDER_SYSTEM
+    assert PROMPT_VARIANTS["baseline"] == SIGMA_DEFENDER_SYSTEM
+    few = PROMPT_VARIANTS["fewshot"]
+    assert few.startswith(SIGMA_DEFENDER_SYSTEM)
+    for token in ("==", "like", "service: sysmon", "service: security", "Forbidden"):
+        assert token in few
+    base, fs = FakeLLM([GOOD]), FakeLLM([GOOD])
+    SigmaDefender(llm=base).generate(_episode().steps[1], [])
+    SigmaDefender(llm=fs, prompt_variant="fewshot").generate(_episode().steps[1], [])
+    assert base.calls[0][0]["content"] == SIGMA_DEFENDER_SYSTEM
+    assert fs.calls[0][0]["content"] == few
+
+
+def test_fewshot_examples_are_valid_sigma():
+    from engine.episodes.sigma_defender import FEWSHOT_EXAMPLES
+    from engine.rule_validator import static_sigma
+    assert 2 <= len(FEWSHOT_EXAMPLES) <= 3
+    for ex in FEWSHOT_EXAMPLES:
+        v, _ = static_sigma(ex)
+        assert v.passed, v.reasons
+
+
+def test_repair_feeds_reasons_back_once_and_keeps_first_try():
+    llm = FakeLLM([SQLISH, NARROW])
+    atts = SigmaDefender(llm=llm, repair=True).generate_with_repair(_episode().steps[1], [])
+    assert [a.attempt for a in atts] == ["first_try", "repair"]
+    assert "parse_error" in atts[0].verdict.flags
+    assert "parse_error" not in atts[1].verdict.flags
+    repair_prompt = llm.calls[1][-1]["content"]
+    assert "parse_error" in repair_prompt and llm.calls[1][-2]["role"] == "assistant"
+
+
+def test_repair_happens_at_most_once_and_only_on_parse_failure():
+    llm = FakeLLM([SQLISH, SQLISH])
+    d = SigmaDefender(llm=llm, repair=True)
+    atts = d.generate_with_repair(_episode().steps[1], [])
+    assert len(atts) == 2 and len(llm.calls) == 2
+    llm2 = FakeLLM([CLOUD])
+    assert len(SigmaDefender(llm=llm2, repair=True).generate_with_repair(
+        _episode().steps[1], [])) == 1
+    llm3 = FakeLLM([SQLISH])
+    assert len(SigmaDefender(llm=llm3).generate_with_repair(_episode().steps[1], [])) == 1

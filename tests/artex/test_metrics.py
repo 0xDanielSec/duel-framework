@@ -144,3 +144,16 @@ def test_benchmark_records_carry_validator_reasons_and_rule_text():
                          defender_factory=lambda m, s: SigmaDefender(m, s, llm=lambda _: reply))
     assert all(r.reasons and r.rule_yaml.startswith("title: t") and r.raw_reply == reply
                for r in recs)
+
+
+def test_benchmark_records_attempt_and_prompt_variant_with_repair():
+    ep = next(iter(get_adapter("evtx_json").load(FIX / "manifest.json")))
+    bad = "title: t\nlogsource: {product: windows}\ndetection:\n  sel: {EventID: 1}\n  condition: EventID == 1\n"
+    recs = run_benchmark([ep], ["m"], [1], rounds=1, backend="in_process",
+                         defender_factory=lambda m, s: SigmaDefender(
+                             m, s, llm=lambda _: bad, prompt_variant="fewshot", repair=True))
+    assert {r.prompt_variant for r in recs} == {"fewshot"}
+    assert [r.attempt for r in recs].count("repair") == len(ep.steps)
+    s = summarize(recs, n_resamples=50)["m"]
+    assert s["first_try"]["rules"] == s["after_repair"]["rules"] == len(ep.steps)
+    assert s["repairs_attempted"] == len(ep.steps)

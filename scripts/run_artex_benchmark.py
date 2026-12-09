@@ -34,7 +34,8 @@ def _record(att: SigmaAttempt, ep: Episode, is_final: bool, backend: str, evalua
                     technique_id=att.technique_id, round=att.round_num, is_final=is_final,
                     passed_validator=att.verdict.passed, flags=sorted(att.verdict.flags),
                     backend="none", reasons=list(att.verdict.reasons),
-                    rule_yaml=att.rule_yaml, raw_reply=att.raw_reply)
+                    rule_yaml=att.rule_yaml, raw_reply=att.raw_reply,
+                    attempt=att.attempt, prompt_variant=att.prompt_variant)
     if not (is_final and att.verdict.passed):
         return rec
     rec.backend = backend
@@ -92,6 +93,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--chainsaw-mapping", default=None, help="mapping yml (or CHAINSAW_MAPPING)")
     p.add_argument("--cluster", choices=["record", "seed"], default="record")
     p.add_argument("--untrusted-notice", action="store_true")
+    p.add_argument("--prompt-variant", choices=["baseline", "fewshot"], default="baseline",
+                   help="baseline = original prompt; fewshot adds examples and forbidden syntax")
+    p.add_argument("--repair", action="store_true",
+                   help="on parse failure, feed validator reasons back once (first try kept)")
     p.add_argument("--out", type=Path, default=None)
     args = p.parse_args(argv)
 
@@ -109,12 +114,14 @@ def main(argv: list[str] | None = None) -> int:
 
     records = run_benchmark(
         episodes, args.models, args.seeds, args.rounds, args.backend,
-        lambda m, s: SigmaDefender(m, s, args.platform, untrusted_notice=args.untrusted_notice),
+        lambda m, s: SigmaDefender(m, s, args.platform, untrusted_notice=args.untrusted_notice,
+                                   prompt_variant=args.prompt_variant, repair=args.repair),
         evaluator)
     meta = {"manifest": args.manifest.name, "split": args.split, "test_frac": args.test_frac,
             "split_seed": args.split_seed, "episodes": [e.episode_id for e in episodes],
             "models": args.models, "seeds": args.seeds, "rounds": args.rounds,
-            "backend": args.backend, "untrusted_notice": args.untrusted_notice}
+            "backend": args.backend, "untrusted_notice": args.untrusted_notice,
+            "prompt_variant": args.prompt_variant, "repair": args.repair}
     kw = {"cluster": None if args.cluster == "record" else "seed"}
     path = write_results(records, meta, **({"out_dir": args.out} if args.out else {}), **kw)
     print(f"Wrote {path}")
